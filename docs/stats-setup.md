@@ -4,9 +4,9 @@ The site records anonymous play events (a random player id, no name or IP) and s
 **https://www.goishihiroi.com/stats**, behind a password. Without the settings below the site works
 exactly as before, just without statistics.
 
-Cost: the **Azure SQL Database free offer** is €0. It includes 32 GB of storage and a monthly
-compute allowance. The site saves events in one batch every 6 hours, so the database is
-asleep most of the time and stays well within the allowance.
+Cost: the database runs on the **Basic tier** (5 DTU, 2 GB): about €4–5 a month, always on, never
+pauses. (The free serverless offer also works, at €0, but it sleeps when idle; then leave
+`Stats__SaveEveryMinutes` at its default of 6 hours so it isn't woken all day.)
 
 ## 1. Create the database (portal)
 
@@ -17,8 +17,8 @@ asleep most of the time and stays well within the allowance.
    access to create a server in the selected region"). The distance doesn't matter: the site only
    writes every few hours.
    Authentication: **Use Microsoft Entra-only authentication**, and set yourself as the Entra admin.
-4. Apply the **free database offer** (the banner at the top), and choose
-   **"Auto-pause the database until next month"** when the free limit is used up, so it can never bill.
+4. **Compute + storage → Configure database**: service tier **Basic** (DTU-based), 2 GB.
+   (Don't apply the free offer banner for this setup.)
 5. Networking: **Public endpoint**, **Allow Azure services and resources to access this server: Yes**.
    Add your current client IP too (for the query editor). Create.
 
@@ -40,15 +40,27 @@ App Service → **Settings → Environment variables**:
 |---|---|---|
 | Connection strings | `Game` (type **SQLAzure**) | `Server=tcp:sql-goishihiroi.database.windows.net,1433;Database=goishihiroi;Authentication=Active Directory Managed Identity;Encrypt=True;` |
 | App settings | `Stats__Password` | a long password of your choice, for the /stats page |
+| App settings | `Stats__SaveEveryMinutes` | `5` (Basic tier never sleeps, so save often) |
 
 Save (the app restarts). The tables are created with the first batch of events.
 
 ## Good to know
 
-- **Delay:** the stats page runs up to 6 hours behind (setting `Stats__SaveEveryMinutes`, default 360).
-  Lower is fresher but wakes the database more often.
-- **First open of /stats** may say the database is waking up: refresh after a minute.
+- **Delay:** the stats page runs up to `Stats__SaveEveryMinutes` behind (default 360 = 6 hours).
+- **Username** for /stats: anything; only the password is checked.
 - **Deploys and restarts** don't lose events: unsaved ones are kept in a file on the app's disk and
   picked up again at the next start.
 - **Locally** the site uses SQL Server LocalDB (see `appsettings.Development.json`), saves every
   6 seconds, and the /stats password is `dev`.
+
+## If /stats shows an error
+
+The page shows the database's own error message. The usual ones:
+
+| Message contains | Fix |
+|---|---|
+| `Login failed for user '<token-identified principal>'` | Step 2: the `CREATE USER [app-goishihiroi] FROM EXTERNAL PROVIDER` wasn't run, or not in the `goishihiroi` database (the query editor must be on that database, not `master`). |
+| `Cannot open server ... requested by the login. Client with IP address ... is not allowed` | SQL server → **Networking**: tick **Allow Azure services and resources to access this server**, and save. |
+| `ManagedIdentityCredential authentication unavailable` | Step 2.1: the App Service's **system-assigned identity** isn't switched on. |
+| `A network-related or instance-specific error` / `server was not found` | The server name in the `Game` connection string is wrong. |
+| `CREATE TABLE permission denied` | Step 2: the `ALTER ROLE db_owner ADD MEMBER ...` line wasn't run. |

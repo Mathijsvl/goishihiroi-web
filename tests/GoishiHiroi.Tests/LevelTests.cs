@@ -85,6 +85,27 @@ public class LevelTests
     }
 }
 
+public class CatalogTests
+{
+    [Fact]
+    public void A_left_over_file_in_the_old_format_is_skipped_not_fatal()
+    {
+        var dir = Directory.CreateTempSubdirectory("levels").FullName;
+        try
+        {
+            File.Copy(Path.Combine(AppContext.BaseDirectory, "Levels", "main.json"), Path.Combine(dir, "main.json"));
+            File.WriteAllText(Path.Combine(dir, "levels.json"), """[ { "id": 1, "rows": [ "o.o", "...", "..." ] } ]""");
+
+            var skipped = new List<string>();
+            var catalog = LevelCatalog.LoadFromDirectory(dir, (file, _) => skipped.Add(Path.GetFileName(file)));
+
+            Assert.Equal(["main"], catalog.Packs.Select(p => p.Id));
+            Assert.Equal(["levels.json"], skipped);
+        }
+        finally { Directory.Delete(dir, recursive: true); }
+    }
+}
+
 public class RuleTests
 {
     // o . o . o   (a single row of three stones)

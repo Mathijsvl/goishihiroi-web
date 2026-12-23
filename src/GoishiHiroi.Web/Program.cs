@@ -118,8 +118,6 @@ app.Use(async (http, next) =>
 // The minifier marks scripts and styles "cache for a year, never re-check". Then a phone keeps
 // running an old app.js after an update. Instead, browsers re-check every time (cheap: the ETag
 // makes it a 304 "not modified" when nothing changed), so an update reaches everyone at once.
-// (index.html links them with "?v=2": a new address for phones that still hold the old,
-// year-long cached copy. No need to change that number again.)
 app.Use(async (http, next) =>
 {
     if (http.Request.Path.StartsWithSegments("/js") || http.Request.Path.StartsWithSegments("/css"))
@@ -130,6 +128,22 @@ app.Use(async (http, next) =>
         });
     await next();
 });
+// The game page links its script and stylesheet with a version made from their contents
+// (app.js?v=3f9c2a1b). Every deploy that changes them gives them a new address, so no browser,
+// however stubborn its cache, can combine a new page with an old script or stylesheet.
+var gamePage = VersionedGamePage(app.Environment.WebRootPath);
+app.Use(async (http, next) =>
+{
+    if (HttpMethods.IsGet(http.Request.Method) && http.Request.Path.Value is "/" or "/index.html")
+    {
+        http.Response.ContentType = "text/html; charset=utf-8";
+        http.Response.Headers.CacheControl = "no-cache";
+        await http.Response.WriteAsync(gamePage);
+        return;
+    }
+    await next();
+});
+
 app.UseWebOptimizer();
 app.UseDefaultFiles();
 app.UseStaticFiles(new StaticFileOptions
@@ -210,6 +224,19 @@ api.MapPost("/packs/{packId}/levels/{id:int}/attempt", (string packId, int id, A
 });
 
 app.Run();
+
+// index.html with "?v=…" after /js/app.js and /css/site.css replaced by a hash of each file.
+static string VersionedGamePage(string webRoot)
+{
+    var html = File.ReadAllText(Path.Combine(webRoot, "index.html"));
+    return System.Text.RegularExpressions.Regex.Replace(html, @"(/(?:js|css)/[\w.-]+\.(?:js|css))(\?v=[^""]*)?""", m =>
+    {
+        var file = Path.Combine(webRoot, m.Groups[1].Value.TrimStart('/'));
+        if (!File.Exists(file)) return m.Value;
+        var hash = Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(File.ReadAllBytes(file)))[..8];
+        return $"{m.Groups[1].Value}?v={hash}\"";
+    });
+}
 
 // Time on a level as reported by the browser; capped at a day so one forgotten tab can't skew the numbers.
 static int? ClampElapsed(int? ms) => ms is null ? null : Math.Clamp(ms.Value, 0, 24 * 60 * 60 * 1000);

@@ -4,7 +4,7 @@ namespace GoishiHiroi.Web.Game;
 /// <param name="WinningStarts">How many stones you can start on and still win.</param>
 /// <param name="RandomWinChance">Chance a player wins by choosing every move at random.</param>
 /// <param name="Score">The difficulty: -log10(RandomWinChance). Higher is harder.
-/// Roughly: 0–1 trivial, 1–3 easy, 3–5 medium, 5–7 hard, 7+ very hard.</param>
+/// Each point is 10× harder: 2 means about 1 in 100 random games wins. See <see cref="Difficulty.Label"/>.</param>
 public sealed record DifficultyReport(int Stones, long Solutions, int WinningStarts, double RandomWinChance, double Score);
 
 /// <summary>
@@ -18,10 +18,20 @@ public static class Difficulty
     public const long SolutionCap = 1_000_000_000;
     private static readonly Direction[] Directions = [Direction.Up, Direction.Right, Direction.Down, Direction.Left];
 
-    /// <summary>Like <see cref="Analyse"/>, but gives up (returns null) on levels with an enormous number of game states.</summary>
     /// <summary>The biggest board the analysis handles: 11×11 = 121 cells fit in a 128-bit mask.</summary>
     public const int MaxSize = 11;
 
+    /// <summary>The name players see for a score.</summary>
+    public static string Label(double score) => score switch
+    {
+        < 1.5 => "Easy",
+        < 2.5 => "Medium",
+        < 3.5 => "Hard",
+        < 4.5 => "Expert",
+        _ => "Master",
+    };
+
+    /// <summary>Like <see cref="Analyse"/>, but gives up (returns null) on levels with an enormous number of game states.</summary>
     public static DifficultyReport? TryAnalyse(Level level, int maxStates)
     {
         try { return Analyse(level, maxStates); }

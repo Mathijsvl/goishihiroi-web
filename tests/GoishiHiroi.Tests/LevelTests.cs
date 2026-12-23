@@ -68,9 +68,20 @@ public class LevelTests
         for (int i = 1; i < levels.Count; i++)
         {
             if (levels[i].Size != levels[i - 1].Size) continue;
-            var (before, now) = (Difficulty.Analyse(levels[i - 1]).Score, Difficulty.Analyse(levels[i]).Score);
+            var (before, now) = (levels[i - 1].Score, levels[i].Score);
             Assert.True(now >= before, $"Level {levels[i].Id} (score {now}) is easier than level {levels[i - 1].Id} (score {before}).");
         }
+    }
+
+    [Theory]
+    [MemberData(nameof(AllLevels))]
+    public void Stored_difficulty_score_is_correct(string packId, int levelId)
+    {
+        // Players see a label (Easy … Master) based on this score. Run `LevelLab score` to fix it.
+        var level = Catalog.GetPack(packId)!.Get(levelId)!;
+
+        Assert.NotNull(level.Score);
+        Assert.Equal(Math.Round(Difficulty.Analyse(level).Score, 2), level.Score!.Value, precision: 2);
     }
 }
 
@@ -101,6 +112,17 @@ public class RuleTests
         var level = Level.FromRows(1, ["o..", ".o.", "..."]);
         Assert.False(Rules.IsValidSolution(level, [new(0, 0), new(1, 1)]));
     }
+
+    [Theory]
+    [InlineData(0.0, "Easy")]
+    [InlineData(1.49, "Easy")]
+    [InlineData(1.5, "Medium")]
+    [InlineData(2.5, "Hard")]
+    [InlineData(3.5, "Expert")]
+    [InlineData(4.5, "Master")]
+    [InlineData(9.0, "Master")]
+    public void Scores_map_to_labels(double score, string label) =>
+        Assert.Equal(label, Difficulty.Label(score));
 
     [Fact]
     public void Rotated_and_mirrored_layouts_count_as_the_same_puzzle()

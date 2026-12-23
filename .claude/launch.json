@@ -30,6 +30,23 @@
         "Development"
       ],
       "port": 5240
+    },
+    {
+      "name": "goishi-lab",
+      "runtimeExecutable": "dotnet",
+      "runtimeArgs": [
+        "run",
+        "-c",
+        "Lab",
+        "--project",
+        "src/GoishiHiroi.Web",
+        "--no-launch-profile",
+        "--urls",
+        "http://127.0.0.1:5241",
+        "--environment",
+        "Development"
+      ],
+      "port": 5241
     }
   ]
 }

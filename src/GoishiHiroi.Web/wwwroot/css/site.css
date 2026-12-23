@@ -114,6 +114,16 @@ button { font: inherit; color: inherit; }
 
 .level-total { font-family: var(--serif); color: var(--ink-faint); font-size: 15px; }
 
+/* Difficulty name next to the level number: Easy, Medium, Hard, Expert or Master. */
+.level-diff {
+  margin-left: 6px;
+  font-size: 11px;
+  letter-spacing: .2em;
+  text-transform: uppercase;
+  color: var(--shu);
+}
+.level-diff[hidden] { display: none; }
+
 .stones-left { margin-left: auto; font-size: 13px; color: var(--ink-soft); font-variant-numeric: tabular-nums; }
 .stones-left b { font-weight: 600; color: var(--ink); }
 
@@ -340,7 +350,7 @@ kbd {
   padding: 0;
   display: grid;
   grid-template-columns: repeat(8, 1fr);
-  gap: 12px 8px;
+  gap: 22px 8px;
 }
 
 .level-cell button {
@@ -369,6 +379,20 @@ kbd {
 .level-cell.current button { box-shadow: 0 0 0 3px var(--paper), 0 0 0 4.5px var(--shu); }
 .level-cell.locked button { border-style: dashed; border-color: var(--rule); color: var(--ink-faint); cursor: default; }
 .level-cell { position: relative; }
+/* Difficulty name under each level */
+.cell-diff {
+  position: absolute;
+  left: 50%;
+  top: 100%;
+  margin-top: 3px;
+  transform: translateX(-50%);
+  font-size: 8.5px;
+  letter-spacing: .06em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  color: var(--ink-soft);
+}
+.level-cell.locked .cell-diff { color: var(--ink-faint); }
 .level-chapter {
   grid-column: 1 / -1;
   margin: 10px 0 -4px;

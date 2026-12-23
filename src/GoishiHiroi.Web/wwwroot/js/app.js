@@ -87,6 +87,7 @@
     board: $('board'),
     tip: $('tip'),
     levelLabel: $('levelLabel'),
+    levelDiff: $('levelDiff'),
     packTabs: $('packTabs'),
     levelNumber: $('levelNumber'),
     levelTotal: $('levelTotal'),
@@ -350,6 +351,10 @@
       el.levelLabel.textContent = state.tip ? 'Tutorial' : 'Level';
       el.levelNumber.textContent = String(level.id).padStart(2, '0');
       el.levelTotal.textContent = `/ ${pack.total}${state.progress.packs.length > 1 ? ` · ${pack.name}` : ''}`;
+      // Difficulty from the server: Easy, Medium, Hard, Expert or Master (tutorials have none).
+      const difficulty = state.tip ? null : level.label;
+      el.levelDiff.textContent = difficulty || '';
+      el.levelDiff.hidden = !difficulty;
       el.tip.textContent = state.tip || '';
       el.tip.hidden = !state.tip;
       document.title = `${state.tip ? 'Tutorial' : 'Level'} ${level.id} — Goishi Hiroi`;
@@ -402,12 +407,20 @@
       b.type = 'button';
       b.textContent = i;
       b.disabled = status === 'locked';
-      b.setAttribute('aria-label', `${i <= p.tutorials ? 'Tutorial' : 'Level'} ${i}${status === 'done' ? ', cleared' : status === 'locked' ? ', locked' : ''}`);
+      const label = p.labels[i - 1];
+      b.setAttribute('aria-label', `${i <= p.tutorials ? 'Tutorial' : 'Level'} ${i}${label && i > p.tutorials ? `, ${label}` : ''}${status === 'done' ? ', cleared' : status === 'locked' ? ', locked' : ''}`);
       b.addEventListener('click', () => {
         el.levelsSheet.close();
         loadLevel(p.id, i);
       });
       li.appendChild(b);
+      if (label && i > p.tutorials) {
+        const diff = document.createElement('span');
+        diff.className = 'cell-diff';
+        diff.textContent = label;
+        diff.setAttribute('aria-hidden', 'true');
+        li.appendChild(diff);
+      }
       el.levelGrid.appendChild(li);
     }
     if (!el.levelsSheet.open) el.levelsSheet.showModal();

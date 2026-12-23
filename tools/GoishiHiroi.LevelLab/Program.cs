@@ -4,9 +4,13 @@
 //   analyze   <pack.json>
 //       Lists every level with its board size and difficulty score.
 //
-//   generate  <pool.json> --size 6 --count 20 [--score 1-3] [--stones 10-18] [--minutes 3] [--seed 1]
+//   generate  <pool.json> --size 6 --count 20 [--score 1-3] [--stones 10-18] [--minutes 3] [--seed 1] [--max-states 250000]
 //       Invents new solvable levels of one board size into a "pool" file (created if needed).
 //       Skips duplicates, also rotated or mirrored ones.
+//
+//   score     <pack.json>
+//       Works out and stores the difficulty score of every level (shown to players as
+//       Easy … Master). Doesn't change the order. 'add' and 'generate' already do this.
 //
 //   add       <pack.json> --take pool5.json:6[:min-max],pool6.json:10,...
 //       Appends levels to the END of a pack, so published level numbers never change.
@@ -41,6 +45,11 @@ switch (command)
     case "add":
         Add(path, options["take"]);
         break;
+    case "score":
+        var scored = LevelCatalog.LoadPack(path);
+        LevelCatalog.SavePack(path, scored with { Levels = scored.Levels.Select(WithScore).ToList() });
+        Analyze(LevelCatalog.LoadPack(path));
+        break;
     default:
         Console.WriteLine($"Unknown command '{command}'.");
         return 1;
@@ -50,12 +59,13 @@ return 0;
 static void Analyze(LevelPack pack)
 {
     Console.WriteLine($"{pack.Name} — {pack.Count} levels");
-    Console.WriteLine("  #   board  stones  starts  solutions     score");
+    Console.WriteLine("  #   board  stones  starts  solutions     score  label");
     foreach (var level in pack.Levels)
     {
         var d = Difficulty.Analyse(level);
         var bar = new string('█', (int)Math.Min(40, Math.Round(d.Score * 3)));
-        Console.WriteLine($"{level.Id,3}  {level.Size + "×" + level.Size,6}  {d.Stones,6}  {d.WinningStarts,6}  {d.Solutions,9}  {d.Score,8:0.00}  {bar}{(level.IsTutorial ? "  (tutorial)" : "")}");
+        var label = level.IsTutorial ? "Tutorial" : Difficulty.Label(d.Score);
+        Console.WriteLine($"{level.Id,3}  {level.Size + "×" + level.Size,6}  {d.Stones,6}  {d.WinningStarts,6}  {d.Solutions,9}  {d.Score,8:0.00}  {label,-8}  {bar}");
     }
 }
 
@@ -92,7 +102,7 @@ static void Add(string path, string take)
 
         foreach (var level in tutorials.Concat(picked))
         {
-            levels.Add(level with { Id = levels.Count + 1 });
+            levels.Add(WithScore(level) with { Id = levels.Count + 1 });
             seen.Add(level.ShapeKey());
         }
 
@@ -116,6 +126,7 @@ static void Generate(string path, Dictionary<string, string> options)
     var seed = int.Parse(options.GetValueOrDefault("seed", Environment.TickCount.ToString()));
     var maxSolutions = long.Parse(options.GetValueOrDefault("max-solutions", "1000000000"));
     var timeLimit = TimeSpan.FromMinutes(double.Parse(options.GetValueOrDefault("minutes", "5")));
+    var maxStates = int.Parse(options.GetValueOrDefault("max-states", "250000")); // bigger boards may need more
 
     var seen = pack.Levels.Select(l => l.ShapeKey()).ToHashSet();
     var added = new List<Level>();
@@ -141,7 +152,7 @@ static void Generate(string path, Dictionary<string, string> options)
             {
                 if (current.Score >= minScore && current.Score <= maxScore && current.Solutions <= maxSolutions)
                 {
-                    var level = new Level(0, size, path);
+                    var level = new Level(0, size, path, Score: Math.Round(current.Score, 2));
                     lock (gate)
                     {
                         if (added.Count < count && seen.Add(level.ShapeKey()))
@@ -168,13 +179,15 @@ static void Generate(string path, Dictionary<string, string> options)
         }
 
         DifficultyReport? Analyse(List<Cell> cells) =>
-            Difficulty.TryAnalyse(new Level(0, size, cells), maxStates: 250_000);
+            Difficulty.TryAnalyse(new Level(0, size, cells), maxStates);
     });
     Console.WriteLine($"Tried {tried:N0} layouts in {stopwatch.Elapsed.TotalSeconds:0}s. Hardest reached: {best:0.00}.");
 
     LevelCatalog.SavePack(path, pack with { Levels = pack.Levels.Concat(added).ToList() });
     Console.WriteLine($"Added {added.Count} levels to {Path.GetFileName(path)}. Use 'add' to move levels into the campaign.");
 }
+
+static Level WithScore(Level level) => level with { Score = Math.Round(Difficulty.Analyse(level).Score, 2) };
 
 static Dictionary<string, string> ParseOptions(string[] a)
 {

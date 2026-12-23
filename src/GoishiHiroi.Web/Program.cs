@@ -107,7 +107,7 @@ api.MapGet("/packs/{packId}/levels/{id:int}", (string packId, int id, HttpContex
     if (catalog.GetPack(packId) is not { } pack || pack.Get(id) is not { } level) return Results.NotFound();
     if (!store.Load(http).CanPlay(pack.Id, id)) return Results.StatusCode(StatusCodes.Status403Forbidden);
 
-    return Results.Ok(new LevelDto(pack.Id, level.Id, level.Size, level.Stones.Select(s => new[] { s.X, s.Y }).ToArray(), level.Tip));
+    return Results.Ok(new LevelDto(pack.Id, level.Id, level.Size, level.Stones.Select(s => new[] { s.X, s.Y }).ToArray(), level.Tip, level.Label));
 });
 
 api.MapPost("/packs/{packId}/levels/{id:int}/solve", (string packId, int id, SolveRequest body, HttpContext http, IProgressStore store, LevelCatalog catalog) =>
@@ -140,13 +140,15 @@ static ProgressDto ToDto(PlayerProgress p, LevelCatalog catalog) => new(catalog.
         Math.Min(p.HighestUnlocked(pack.Id), pack.Count),
         p.Completed(pack.Id).Where(id => id <= pack.Count).ToArray(),
         pack.Levels.Count(l => l.IsTutorial),
-        pack.Levels.Select(l => l.Size).ToArray()))
+        pack.Levels.Select(l => l.Size).ToArray(),
+        pack.Levels.Select(l => l.Label).ToArray()))
     .ToArray());
 
 record ProgressDto(PackDto[] Packs);
-// Sizes: the board size of every level in order, so the level list can group them (5×5, 6×6, …).
-record PackDto(string Id, string Name, int Total, int Unlocked, int[] Completed, int Tutorials, int[] Sizes);
-record LevelDto(string Pack, int Id, int Size, int[][] Stones, string? Tip);
+// Sizes and Labels: per level in order, so the level list can group them (5×5, 6×6, …) and
+// show how hard each one is. Labels are "Tutorial", "Easy", "Medium", "Hard", "Expert" or "Master".
+record PackDto(string Id, string Name, int Total, int Unlocked, int[] Completed, int Tutorials, int[] Sizes, string?[] Labels);
+record LevelDto(string Pack, int Id, int Size, int[][] Stones, string? Tip, string? Label);
 record SolveRequest(int[][]? Moves);
 record HostRedirect(string From, string To);
 

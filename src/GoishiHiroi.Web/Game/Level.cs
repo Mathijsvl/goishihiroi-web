@@ -2,12 +2,17 @@ namespace GoishiHiroi.Web.Game;
 
 /// <param name="Id">1-based position within its pack.</param>
 /// <param name="Tip">Tutorial text shown above the board; null for normal levels.</param>
-public sealed record Level(int Id, int Size, IReadOnlyList<Cell> Stones, string? Tip = null)
+/// <param name="Score">Difficulty score, worked out once by LevelLab and stored in the level file
+/// (analysing big boards is too slow to do at startup). Tests check it's still correct.</param>
+public sealed record Level(int Id, int Size, IReadOnlyList<Cell> Stones, string? Tip = null, double? Score = null)
 {
     public bool IsTutorial => Tip is not null;
 
+    /// <summary>"Easy" … "Master", or "Tutorial"; null if the score hasn't been worked out.</summary>
+    public string? Label => IsTutorial ? "Tutorial" : Score is { } s ? Difficulty.Label(s) : null;
+
     /// <summary>Builds a level from rows like "..o.o..." where 'o' is a stone.</summary>
-    public static Level FromRows(int id, IReadOnlyList<string> rows, string? tip = null)
+    public static Level FromRows(int id, IReadOnlyList<string> rows, string? tip = null, double? score = null)
     {
         var size = rows.Count;
         var stones = new List<Cell>();
@@ -22,7 +27,7 @@ public sealed record Level(int Id, int Size, IReadOnlyList<Cell> Stones, string?
         }
 
         if (stones.Count == 0) throw new InvalidDataException($"Level {id} has no stones.");
-        return new Level(id, size, stones, tip);
+        return new Level(id, size, stones, tip, score);
     }
 
     /// <summary>The level as rows of '.' and 'o' — the format used in the level files.</summary>

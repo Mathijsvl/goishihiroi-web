@@ -54,7 +54,7 @@ public sealed class LevelCatalog(IReadOnlyList<LevelPack> packs)
             file = JsonSerializer.Deserialize<PackFile>(stream, Json) ?? throw new InvalidDataException($"{id}: empty file.");
 
         var levels = file.Levels
-            .Select((l, i) => Level.FromRows(i + 1, l.Rows, string.IsNullOrWhiteSpace(l.Tip) ? null : l.Tip))
+            .Select((l, i) => Level.FromRows(i + 1, l.Rows, string.IsNullOrWhiteSpace(l.Tip) ? null : l.Tip, l.Score))
             .ToList();
 
         if (levels.Count == 0) throw new InvalidDataException($"{id}: no levels.");
@@ -76,6 +76,7 @@ public sealed class LevelCatalog(IReadOnlyList<LevelPack> packs)
             var level = pack.Levels[i];
             w.WriteLine($"    {{ // {level.Id} · {level.Size}×{level.Size}");
             if (level.Tip is not null) w.WriteLine($"      \"tip\": {JsonSerializer.Serialize(level.Tip, WriteJson)},");
+            if (level.Score is { } score) w.WriteLine($"      \"score\": {score.ToString("0.00", System.Globalization.CultureInfo.InvariantCulture)},");
             w.WriteLine("      \"rows\": [");
             var rows = level.ToRows();
             for (int r = 0; r < rows.Length; r++)
@@ -88,5 +89,5 @@ public sealed class LevelCatalog(IReadOnlyList<LevelPack> packs)
     }
 
     private sealed record PackFile(string? Name, List<LevelEntry> Levels);
-    private sealed record LevelEntry(List<string> Rows, string? Tip);
+    private sealed record LevelEntry(List<string> Rows, string? Tip, double? Score);
 }

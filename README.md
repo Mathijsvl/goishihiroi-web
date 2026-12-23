@@ -44,6 +44,19 @@ The campaign grows the board as you go, in chapters:
 Each chapter runs from easy to hard; a bigger board starts a little easier again. Difficulty is the
 chance that someone playing random legal moves clears the level (`Game/Difficulty.cs`).
 
+Players see the score as a label (Easy … Master) next to the level number and in the level list:
+
+| Label | Score | About 1 in … random games wins |
+|---|---|---|
+| Easy | below 1.5 | 30 or better |
+| Medium | 1.5 – 2.5 | 30 – 300 |
+| Hard | 2.5 – 3.5 | 300 – 3,000 |
+| Expert | 3.5 – 4.5 | 3,000 – 30,000 |
+| Master | 4.5 and up | 30,000+ |
+
+The score is stored per level in `main.json` (`"score"`), because analysing big boards is too slow
+to do when the site starts. A test checks every stored score; `LevelLab score` recalculates them.
+
 **Published levels never move.** Players' progress is stored by level number, so new levels are only
 ever added to the end of `main.json`.
 

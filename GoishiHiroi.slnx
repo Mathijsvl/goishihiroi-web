@@ -5,4 +5,7 @@
   <Folder Name="/tests/">
     <Project Path="tests/GoishiHiroi.Tests/GoishiHiroi.Tests.csproj" />
   </Folder>
+  <Folder Name="/tools/">
+    <Project Path="tools/GoishiHiroi.LevelLab/GoishiHiroi.LevelLab.csproj" />
+  </Folder>
 </Solution>

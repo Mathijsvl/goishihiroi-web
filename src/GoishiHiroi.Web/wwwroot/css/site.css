@@ -114,8 +114,32 @@ button { font: inherit; color: inherit; }
 
 .level-total { font-family: var(--serif); color: var(--ink-faint); font-size: 15px; }
 
+/* Difficulty name next to the level number: Easy, Medium, Hard, Expert or Master. */
+.level-diff {
+  margin-left: 6px;
+  font-size: 11px;
+  letter-spacing: .2em;
+  text-transform: uppercase;
+  color: var(--shu);
+}
+.level-diff[hidden] { display: none; }
+
 .stones-left { margin-left: auto; font-size: 13px; color: var(--ink-soft); font-variant-numeric: tabular-nums; }
 .stones-left b { font-weight: 600; color: var(--ink); }
+
+/* ---------- Tutorial tip ---------- */
+
+.tip {
+  margin: -4px 0 16px;
+  padding: 2px 0 2px 14px;
+  border-left: 2px solid var(--shu);
+  font-family: var(--serif);
+  font-size: 15px;
+  line-height: 1.45;
+  color: var(--ink);
+  animation: fade .3s var(--ease);
+}
+.tip[hidden] { display: none; }
 
 /* ---------- Board ---------- */
 
@@ -304,6 +328,21 @@ kbd {
 }
 .sheet-close:hover { color: var(--shu); }
 
+/* Grid-size tabs (only shown when there's more than one pack) */
+.pack-tabs { display: flex; gap: 6px; margin: -8px 0 20px; }
+.pack-tabs[hidden] { display: none; }
+.pack-tabs button {
+  appearance: none;
+  border: 1px solid var(--rule);
+  background: transparent;
+  border-radius: 999px;
+  padding: 6px 14px;
+  font-size: 13px;
+  color: var(--ink-soft);
+  cursor: pointer;
+}
+.pack-tabs button[aria-selected="true"] { border-color: var(--ink); background: var(--ink); color: var(--paper); }
+
 /* Level grid: each level is a stone */
 .level-grid {
   list-style: none;
@@ -311,7 +350,7 @@ kbd {
   padding: 0;
   display: grid;
   grid-template-columns: repeat(8, 1fr);
-  gap: 12px 8px;
+  gap: 22px 8px;
 }
 
 .level-cell button {
@@ -339,13 +378,49 @@ kbd {
 .level-cell.open button { border: 1.5px solid var(--shu); color: var(--shu); }
 .level-cell.current button { box-shadow: 0 0 0 3px var(--paper), 0 0 0 4.5px var(--shu); }
 .level-cell.locked button { border-style: dashed; border-color: var(--rule); color: var(--ink-faint); cursor: default; }
+.level-cell { position: relative; }
+/* Difficulty name under each level */
+.cell-diff {
+  position: absolute;
+  left: 50%;
+  top: 100%;
+  margin-top: 3px;
+  transform: translateX(-50%);
+  font-size: 8.5px;
+  letter-spacing: .06em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  color: var(--ink-soft);
+}
+.level-cell.locked .cell-diff { color: var(--ink-faint); }
+.level-chapter {
+  grid-column: 1 / -1;
+  margin: 10px 0 -4px;
+  font-size: 11px;
+  letter-spacing: .14em;
+  text-transform: uppercase;
+  color: var(--ink-soft);
+}
+.level-chapter:first-child { margin-top: 0; }
 
 /* Rules */
-.rules { list-style: none; margin: 0 0 18px; padding: 0; display: grid; gap: 14px; }
-.rules li { display: grid; grid-template-columns: 36px 1fr; align-items: baseline; }
-.rules p { margin: 0; }
+.rules { list-style: none; margin: 0 0 18px; padding: 0; }
+/* One rule per row, separated by thin lines. The kanji number is centred on the middle of
+   the lowercase letters of the first text line (about 1.5px below the line's centre). */
+.rules li { display: grid; grid-template-columns: 30px 1fr; align-items: start; padding: 12px 0; }
+.rules li + li { border-top: 1px solid var(--rule); }
+.rules p { margin: 0; line-height: 22px; }
 .rules em { font-style: normal; border-bottom: 1.5px solid var(--shu); }
-.rule-no { font-family: var(--serif); font-size: 20px; color: var(--shu); }
+.rule-no {
+  display: flex;
+  align-items: center;
+  height: 22px;
+  transform: translateY(1.5px);
+  font-family: var(--serif);
+  font-size: 17px;
+  line-height: 1;
+  color: var(--shu);
+}
 .rules-keys { color: var(--ink-soft); font-size: 13px; margin: 0 0 22px; }
 
 .noscript { text-align: center; padding: 40px; }

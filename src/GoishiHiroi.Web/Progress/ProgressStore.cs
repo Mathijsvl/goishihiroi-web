@@ -3,14 +3,34 @@ using Microsoft.AspNetCore.DataProtection;
 
 namespace GoishiHiroi.Web.Progress;
 
-public sealed record PlayerProgress(SortedSet<int> Completed)
+/// <summary>Which levels a player has cleared, per pack (grid size).</summary>
+public sealed class PlayerProgress
 {
-    public static PlayerProgress Empty => new(new SortedSet<int>());
+    private readonly Dictionary<string, SortedSet<int>> _completed;
 
-    /// <summary>Level 1 is always open; finishing level n opens level n + 1.</summary>
-    public int HighestUnlocked => Completed.Count == 0 ? 1 : Completed.Max + 1;
+    public PlayerProgress(Dictionary<string, SortedSet<int>>? completed = null) =>
+        _completed = new(completed ?? new(), StringComparer.OrdinalIgnoreCase);
 
-    public bool CanPlay(int levelId) => levelId >= 1 && levelId <= HighestUnlocked;
+    public static PlayerProgress Empty => new();
+
+    public IReadOnlyDictionary<string, SortedSet<int>> ByPack => _completed;
+
+    public IReadOnlyCollection<int> Completed(string packId) =>
+        _completed.TryGetValue(packId, out var set) ? set : [];
+
+    /// <summary>Level 1 of every pack is always open; finishing level n opens level n + 1.</summary>
+    public int HighestUnlocked(string packId) =>
+        _completed.TryGetValue(packId, out var set) && set.Count > 0 ? set.Max + 1 : 1;
+
+    public bool CanPlay(string packId, int levelId) => levelId >= 1 && levelId <= HighestUnlocked(packId);
+
+    public void MarkCompleted(string packId, int levelId)
+    {
+        if (!_completed.TryGetValue(packId, out var set)) _completed[packId] = set = new SortedSet<int>();
+        set.Add(levelId);
+    }
+
+    public bool IsEmpty => _completed.Values.All(s => s.Count == 0);
 }
 
 /// <summary>
@@ -39,9 +59,13 @@ public sealed class CookieProgressStore(IDataProtectionProvider dataProtection, 
 
         try
         {
-            var json = _protector.Unprotect(value);
-            var data = JsonSerializer.Deserialize<CookieData>(json);
-            return data is null ? PlayerProgress.Empty : new PlayerProgress(new SortedSet<int>(data.C));
+            var data = JsonSerializer.Deserialize<CookieData>(_protector.Unprotect(value));
+            if (data is null) return PlayerProgress.Empty;
+
+            // The first cookie version (a plain list for the old 8×8-only numbering) is
+            // deliberately ignored: those level numbers no longer match the campaign.
+            var packs = (data.P ?? new()).ToDictionary(kv => kv.Key, kv => new SortedSet<int>(kv.Value));
+            return new PlayerProgress(packs);
         }
         catch
         {
@@ -52,17 +76,18 @@ public sealed class CookieProgressStore(IDataProtectionProvider dataProtection, 
 
     public void Save(HttpContext http, PlayerProgress progress)
     {
-        var json = JsonSerializer.Serialize(new CookieData(progress.Completed.ToArray()));
-        http.Response.Cookies.Append(CookieName, _protector.Protect(json), new CookieOptions
+        var data = new CookieData(progress.ByPack.ToDictionary(kv => kv.Key, kv => kv.Value.ToArray()));
+        http.Response.Cookies.Append(CookieName, _protector.Protect(JsonSerializer.Serialize(data)), new CookieOptions
         {
             HttpOnly = true,
             Secure = !env.IsDevelopment() || http.Request.IsHttps,
             SameSite = SameSiteMode.Strict,
             IsEssential = true,
-            MaxAge = TimeSpan.FromDays(400), // browsers cap cookie lifetime at ~400 days; it's renewed on every save
+            MaxAge = TimeSpan.FromDays(400), // browsers cap cookie lifetime at ~400 days; it's renewed on every visit
             Path = "/",
         });
     }
 
-    private sealed record CookieData(int[] C);
+    /// <param name="P">Completed levels per pack id.</param>
+    private sealed record CookieData(Dictionary<string, int[]>? P);
 }

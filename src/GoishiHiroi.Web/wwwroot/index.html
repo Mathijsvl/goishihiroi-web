@@ -22,11 +22,14 @@
 
     <main class="stage">
       <div class="level-line">
-        <span class="level-label">Level</span>
+        <span class="level-label" id="levelLabel">Level</span>
         <span class="level-number" id="levelNumber">—</span>
         <span class="level-total" id="levelTotal"></span>
+        <span class="level-diff" id="levelDiff" hidden></span>
         <span class="stones-left" id="stonesLeft" aria-live="polite"></span>
       </div>
+
+      <p class="tip" id="tip" hidden></p>
 
       <div class="board-wrap">
         <svg id="board" class="board" role="application" aria-label="Game board"></svg>
@@ -58,6 +61,7 @@
       <p class="sheet-sub" id="levelsSummary"></p>
       <button type="button" class="sheet-close" data-close aria-label="Close">×</button>
     </div>
+    <div class="pack-tabs" id="packTabs" role="tablist" aria-label="Level series" hidden></div>
     <ol class="level-grid" id="levelGrid"></ol>
   </dialog>
 

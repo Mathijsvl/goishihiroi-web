@@ -10,7 +10,7 @@ var isDev = builder.Environment.IsDevelopment();
 builder.WebHost.ConfigureKestrel(k => k.AddServerHeader = false);
 
 builder.Services.AddSingleton(_ =>
-    LevelCatalog.LoadFromFile(Path.Combine(builder.Environment.ContentRootPath, "Levels", "levels.json")));
+    LevelCatalog.LoadFromDirectory(Path.Combine(builder.Environment.ContentRootPath, "Levels")));
 // Data Protection encrypts the progress cookie. On Azure App Service, keep the keys in the
 // persistent /home share so cookies stay valid across restarts and deployments.
 var dataProtection = builder.Services.AddDataProtection().SetApplicationName("GoishiHiroi");
@@ -91,27 +91,31 @@ app.UseRateLimiter();
 
 var api = app.MapGroup("/api").RequireRateLimiting("api");
 
-api.MapGet("/progress", (HttpContext http, IProgressStore store, LevelCatalog levels) =>
+// GET  /api/progress                          → every pack with the player's progress
+// GET  /api/packs/{pack}/levels/{id}          → one level, only if it's unlocked
+// POST /api/packs/{pack}/levels/{id}/solve    → checks the moves; on success records progress
+
+api.MapGet("/progress", (HttpContext http, IProgressStore store, LevelCatalog catalog) =>
 {
     var progress = store.Load(http);
-    if (progress.Completed.Count > 0) store.Save(http, progress); // keeps the cookie from expiring
-    return Results.Ok(ToDto(progress, levels));
+    if (!progress.IsEmpty) store.Save(http, progress); // keeps the cookie from expiring
+    return Results.Ok(ToDto(progress, catalog));
 });
 
-api.MapGet("/levels/{id:int}", (int id, HttpContext http, IProgressStore store, LevelCatalog levels) =>
+api.MapGet("/packs/{packId}/levels/{id:int}", (string packId, int id, HttpContext http, IProgressStore store, LevelCatalog catalog) =>
 {
-    if (levels.Get(id) is not { } level) return Results.NotFound();
-    if (!store.Load(http).CanPlay(id)) return Results.StatusCode(StatusCodes.Status403Forbidden);
+    if (catalog.GetPack(packId) is not { } pack || pack.Get(id) is not { } level) return Results.NotFound();
+    if (!store.Load(http).CanPlay(pack.Id, id)) return Results.StatusCode(StatusCodes.Status403Forbidden);
 
-    return Results.Ok(new LevelDto(level.Id, level.Size, level.Stones.Select(s => new[] { s.X, s.Y }).ToArray()));
+    return Results.Ok(new LevelDto(pack.Id, level.Id, level.Size, level.Stones.Select(s => new[] { s.X, s.Y }).ToArray(), level.Tip, level.Label));
 });
 
-api.MapPost("/levels/{id:int}/solve", (int id, SolveRequest body, HttpContext http, IProgressStore store, LevelCatalog levels) =>
+api.MapPost("/packs/{packId}/levels/{id:int}/solve", (string packId, int id, SolveRequest body, HttpContext http, IProgressStore store, LevelCatalog catalog) =>
 {
-    if (levels.Get(id) is not { } level) return Results.NotFound();
+    if (catalog.GetPack(packId) is not { } pack || pack.Get(id) is not { } level) return Results.NotFound();
 
     var progress = store.Load(http);
-    if (!progress.CanPlay(id)) return Results.StatusCode(StatusCodes.Status403Forbidden);
+    if (!progress.CanPlay(pack.Id, id)) return Results.StatusCode(StatusCodes.Status403Forbidden);
 
     var moves = body.Moves?
         .Where(m => m is { Length: 2 })
@@ -121,18 +125,30 @@ api.MapPost("/levels/{id:int}/solve", (int id, SolveRequest body, HttpContext ht
     if (moves is null || moves.Count == 0 || moves.Count > 256 || !Rules.IsValidSolution(level, moves))
         return Results.BadRequest(new { error = "That solution isn't valid." });
 
-    progress.Completed.Add(id);
+    progress.MarkCompleted(pack.Id, id);
     store.Save(http, progress);
-    return Results.Ok(ToDto(progress, levels));
+    return Results.Ok(ToDto(progress, catalog));
 });
 
 app.Run();
 
-static ProgressDto ToDto(PlayerProgress p, LevelCatalog levels) =>
-    new(levels.Count, Math.Min(p.HighestUnlocked, levels.Count), p.Completed.Where(id => id <= levels.Count).ToArray());
+static ProgressDto ToDto(PlayerProgress p, LevelCatalog catalog) => new(catalog.Packs
+    .Select(pack => new PackDto(
+        pack.Id,
+        pack.Name,
+        pack.Count,
+        Math.Min(p.HighestUnlocked(pack.Id), pack.Count),
+        p.Completed(pack.Id).Where(id => id <= pack.Count).ToArray(),
+        pack.Levels.Count(l => l.IsTutorial),
+        pack.Levels.Select(l => l.Size).ToArray(),
+        pack.Levels.Select(l => l.Label).ToArray()))
+    .ToArray());
 
-record ProgressDto(int Total, int Unlocked, int[] Completed);
-record LevelDto(int Id, int Size, int[][] Stones);
+record ProgressDto(PackDto[] Packs);
+// Sizes and Labels: per level in order, so the level list can group them (5×5, 6×6, …) and
+// show how hard each one is. Labels are "Tutorial", "Easy", "Medium", "Hard", "Expert" or "Master".
+record PackDto(string Id, string Name, int Total, int Unlocked, int[] Completed, int Tutorials, int[] Sizes, string?[] Labels);
+record LevelDto(string Pack, int Id, int Size, int[][] Stones, string? Tip, string? Label);
 record SolveRequest(int[][]? Moves);
 record HostRedirect(string From, string To);
 

@@ -4,8 +4,49 @@
     {
       "name": "goishi-dev",
       "runtimeExecutable": "dotnet",
-      "runtimeArgs": ["run", "--project", "src/GoishiHiroi.Web", "--launch-profile", "http"],
+      "runtimeArgs": [
+        "run",
+        "--project",
+        "src/GoishiHiroi.Web",
+        "--launch-profile",
+        "http"
+      ],
       "port": 5224
+    },
+    {
+      "name": "goishi-release",
+      "runtimeExecutable": "dotnet",
+      "runtimeArgs": [
+        "run",
+        "--no-build",
+        "-c",
+        "Release",
+        "--project",
+        "src/GoishiHiroi.Web",
+        "--no-launch-profile",
+        "--urls",
+        "http://127.0.0.1:5240",
+        "--environment",
+        "Development"
+      ],
+      "port": 5240
+    },
+    {
+      "name": "goishi-lab",
+      "runtimeExecutable": "dotnet",
+      "runtimeArgs": [
+        "run",
+        "-c",
+        "Lab",
+        "--project",
+        "src/GoishiHiroi.Web",
+        "--no-launch-profile",
+        "--urls",
+        "http://127.0.0.1:5241",
+        "--environment",
+        "Development"
+      ],
+      "port": 5241
     }
   ]
 }

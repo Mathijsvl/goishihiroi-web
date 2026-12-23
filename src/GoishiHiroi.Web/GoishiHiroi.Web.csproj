@@ -11,9 +11,10 @@
   </ItemGroup>
 
   <ItemGroup>
-    <Content Update="Levels\levels.json" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <Content Update="Levels\*.json" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
 
 </Project>
+
 
 

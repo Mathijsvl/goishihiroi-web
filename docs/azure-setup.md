@@ -3,8 +3,9 @@
 One-time setup, all in the Azure portal and on GitHub. After this, every push to `main`
 is built, tested and deployed by `.github/workflows/deploy.yml`.
 
-Nothing in this setup stores a password: GitHub logs in to Azure with OpenID Connect,
-and its identity may only deploy to this one web app.
+GitHub deploys with the web app's **publish profile**, stored as one GitHub secret.
+It only grants access to this one web app. Reset it any time from the portal
+(web app → Overview → *Reset publish profile*) and update the secret.
 
 Names below are suggestions; use your own if you prefer.
 
@@ -24,7 +25,10 @@ Portal → **Resource groups** → Create
 
 Portal → **Create a resource** → **Web App**
 - Resource group: `rg-goishihiroi`
-- Name: `app-goishihiroi` (gives `app-goishihiroi.azurewebsites.net`; must be globally unique)
+- Name: `app-goishihiroi`
+- Secure unique default hostname: leave **on**. Azure then gives the app a hostname like
+  `app-goishihiroi-<random>.<region>-01.azurewebsites.net`. Copy the exact value from the
+  web app's **Overview → Default domain**; it is used for the first deploy and the DNS step.
 - Publish: **Code**
 - Runtime stack: **.NET 10 (LTS)**
 - Operating system: **Linux**
@@ -41,34 +45,14 @@ After it's created, open the web app:
 - Minimum TLS version: **1.2**
 - HTTP version: **2.0**
 - Always on: **On**
-- SCM Basic Auth Publishing: **Off**
+- SCM Basic Auth Publishing: **On** (the publish profile needs it)
 - FTP Basic Auth Publishing: **Off**
 - FTP state: **Disabled**
 
-(Basic auth stays off because the pipeline uses OIDC, not a publish profile.)
+## 4. Publish profile
 
-## 4. Identity for GitHub (OIDC)
-
-Portal → **Create a resource** → **User Assigned Managed Identity**
-- Resource group: `rg-goishihiroi`
-- Name: `id-goishihiroi-github`
-- Region: West Europe
-
-Open it → **Settings → Federated credentials** → Add credential
-- Scenario: **GitHub Actions deploying Azure resources**
-- Organization: your GitHub user (`Mathijsvl`)
-- Repository: `goishihiroi-web`
-- Entity: **Environment**, name `production`
-- Name: `github-production`
-
-Open the **web app** (not the resource group) → **Access control (IAM)** → Add role assignment
-- Role: **Website Contributor**
-- Assign access to: **Managed identity** → `id-goishihiroi-github`
-
-Write down:
-- the identity's **Client ID** (Overview page)
-- your **Tenant ID** (Microsoft Entra ID → Overview)
-- your **Subscription ID** (Subscriptions)
+Web app → **Overview** → **Download publish profile**. Keep the file private; it's a password
+for deploying this app. Delete it from your Downloads folder once it's in GitHub.
 
 ## 5. GitHub environment
 
@@ -76,10 +60,8 @@ GitHub repo → **Settings → Environments** → New environment `production`
 - Optional: *Required reviewers* = yourself (each deploy then waits for your click)
 - Deployment branches: **Selected branches** → `main`
 
-Environment **secrets**:
-- `AZURE_CLIENT_ID`
-- `AZURE_TENANT_ID`
-- `AZURE_SUBSCRIPTION_ID`
+Environment **secret**:
+- `AZURE_WEBAPP_PUBLISH_PROFILE` = the full contents of the downloaded `.PublishSettings` file
 
 Environment **variable**:
 - `AZURE_WEBAPP_NAME` = `app-goishihiroi`
@@ -87,7 +69,7 @@ Environment **variable**:
 ## 6. First deploy
 
 Push to `main` (or GitHub → Actions → *Build and deploy* → Run workflow).
-When it's green, open `https://app-goishihiroi.azurewebsites.net`.
+When it's green, open `https://<default domain>` (the hostname from the web app's Overview page).
 
 ## 7. Custom domain (goishihiroi.com at TransIP)
 
@@ -100,7 +82,7 @@ The portal shows the DNS records to create. In the TransIP control panel → dom
 
 | Name | Type | Value |
 |---|---|---|
-| `www` | CNAME | `app-goishihiroi.azurewebsites.net.` |
+| `www` | CNAME | *(the full default domain from Overview, e.g. `app-goishihiroi-abc123.westeurope-01.azurewebsites.net.`)* |
 | `asuid.www` | TXT | *(verification ID shown in the portal)* |
 
 Validate and add. Repeat for the bare domain `goishihiroi.com`:
@@ -121,6 +103,11 @@ B1 Linux costs roughly €12–13 per month.
 ---
 
 ## Later
+- **Password-less deploys (OIDC):** a managed identity with a GitHub federated credential was tried
+  first. Azure kept rejecting GitHub's new ID-based subject
+  (`repo:Owner@id/repo@id:environment:production`) with AADSTS7002138, even though the
+  client ID, subject, issuer and audience all matched exactly. Retry once that format is handled,
+  or with GitHub's ID-only subject template (`repository_owner_id:…:repository_id:…:environment:…`).
 - **Scaling out to more than one instance:** move the Data Protection keys from `/home` to Blob Storage + Key Vault.
 - **Monitoring:** add Application Insights.
 - **Staging slot:** needs the Standard (S1) tier.

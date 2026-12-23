@@ -1,10 +1,13 @@
 # Builds and tests every push and pull request.
 # Deploys to Azure App Service when main changes.
 #
-# Login uses OpenID Connect (federated credentials): no passwords or publish profiles are stored.
+# Deploys with the web app's publish profile.
 # Needed in GitHub → Settings → Environments → "production":
-#   secrets:   AZURE_CLIENT_ID, AZURE_TENANT_ID, AZURE_SUBSCRIPTION_ID
+#   secret:    AZURE_WEBAPP_PUBLISH_PROFILE  (contents of the .PublishSettings file from the portal)
 #   variable:  AZURE_WEBAPP_NAME
+#
+# (OIDC login was tried first but Azure kept rejecting GitHub's new ID-based subject;
+#  revisit later — see docs/azure-setup.md.)
 
 name: Build and deploy
 
@@ -59,25 +62,16 @@ jobs:
     environment:
       name: production
       url: ${{ steps.deploy.outputs.webapp-url }}
-    permissions:
-      id-token: write   # lets GitHub request an OIDC token for the Azure login
-      contents: read
     steps:
       - uses: actions/download-artifact@v4
         with:
           name: web
           path: publish
 
-      - name: Azure login (OIDC)
-        uses: azure/login@v2
-        with:
-          client-id: ${{ secrets.AZURE_CLIENT_ID }}
-          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
-          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
-
       - name: Deploy to App Service
         id: deploy
         uses: azure/webapps-deploy@v3
         with:
           app-name: ${{ vars.AZURE_WEBAPP_NAME }}
+          publish-profile: ${{ secrets.AZURE_WEBAPP_PUBLISH_PROFILE }}
           package: publish

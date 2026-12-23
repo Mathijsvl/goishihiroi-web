@@ -1,5 +1,6 @@
 using System.Threading.RateLimiting;
 using Microsoft.AspNetCore.DataProtection;
+using Microsoft.AspNetCore.HttpOverrides;
 using GoishiHiroi.Web.Game;
 using GoishiHiroi.Web.Progress;
 
@@ -10,8 +11,25 @@ builder.WebHost.ConfigureKestrel(k => k.AddServerHeader = false);
 
 builder.Services.AddSingleton(_ =>
     LevelCatalog.LoadFromFile(Path.Combine(builder.Environment.ContentRootPath, "Levels", "levels.json")));
-builder.Services.AddDataProtection().SetApplicationName("GoishiHiroi");
+// Data Protection encrypts the progress cookie. On Azure App Service, keep the keys in the
+// persistent /home share so cookies stay valid across restarts and deployments.
+var dataProtection = builder.Services.AddDataProtection().SetApplicationName("GoishiHiroi");
+var azureHome = Environment.GetEnvironmentVariable("HOME");
+if (Environment.GetEnvironmentVariable("WEBSITE_INSTANCE_ID") is not null && azureHome is not null)
+    dataProtection.PersistKeysToFileSystem(new DirectoryInfo(Path.Combine(azureHome, "ASP.NET", "DataProtection-Keys")));
+
 builder.Services.AddSingleton<IProgressStore, CookieProgressStore>();
+
+// Azure App Service sits behind a front end that terminates HTTPS. Read the real client IP
+// (for the rate limiter) and scheme from its headers. ForwardLimit = 1 only trusts the entry
+// Azure itself adds, so a client can't spoof its IP with a fake X-Forwarded-For header.
+builder.Services.Configure<ForwardedHeadersOptions>(o =>
+{
+    o.ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto;
+    o.ForwardLimit = 1;
+    o.KnownIPNetworks.Clear();
+    o.KnownProxies.Clear();
+});
 
 // Minify JS/CSS on the fly in production; keep it readable while developing.
 builder.Services.AddWebOptimizer(minifyJavaScript: !isDev, minifyCss: !isDev);
@@ -25,6 +43,8 @@ builder.Services.AddRateLimiter(o =>
 });
 
 var app = builder.Build();
+
+app.UseForwardedHeaders();
 
 if (!isDev)
 {

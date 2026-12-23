@@ -39,11 +39,25 @@ public sealed class LevelCatalog(IReadOnlyList<LevelPack> packs)
     public LevelPack? GetPack(string id) =>
         Packs.FirstOrDefault(p => string.Equals(p.Id, id, StringComparison.OrdinalIgnoreCase));
 
-    public static LevelCatalog LoadFromDirectory(string directory)
+    /// <summary>
+    /// Loads every valid pack in the folder. A file that isn't a valid pack is skipped and reported
+    /// through <paramref name="skipped"/> rather than taking the whole site down. (A deployment can
+    /// leave old files behind, such as the levels.json from before the campaign.)
+    /// </summary>
+    public static LevelCatalog LoadFromDirectory(string directory, Action<string, Exception>? skipped = null)
     {
-        var files = Directory.GetFiles(directory, "*.json");
-        if (files.Length == 0) throw new InvalidDataException($"No level packs found in {directory}.");
-        return new LevelCatalog(files.Select(LoadPack).ToList());
+        var packs = new List<LevelPack>();
+        foreach (var file in Directory.GetFiles(directory, "*.json"))
+        {
+            try { packs.Add(LoadPack(file)); }
+            catch (Exception ex) when (ex is JsonException or InvalidDataException or NotSupportedException)
+            {
+                skipped?.Invoke(file, ex);
+            }
+        }
+
+        if (packs.Count == 0) throw new InvalidDataException($"No valid level packs found in {directory}.");
+        return new LevelCatalog(packs);
     }
 
     public static LevelPack LoadPack(string path)

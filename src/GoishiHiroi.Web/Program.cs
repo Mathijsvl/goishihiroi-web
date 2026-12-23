@@ -9,8 +9,13 @@ var isDev = builder.Environment.IsDevelopment();
 
 builder.WebHost.ConfigureKestrel(k => k.AddServerHeader = false);
 
-builder.Services.AddSingleton(_ =>
-    LevelCatalog.LoadFromDirectory(Path.Combine(builder.Environment.ContentRootPath, "Levels")));
+builder.Services.AddSingleton(sp =>
+{
+    var log = sp.GetRequiredService<ILogger<LevelCatalog>>();
+    return LevelCatalog.LoadFromDirectory(
+        Path.Combine(builder.Environment.ContentRootPath, "Levels"),
+        (file, ex) => log.LogWarning(ex, "Skipped {File}: not a valid level pack.", Path.GetFileName(file)));
+});
 // Data Protection encrypts the progress cookie. On Azure App Service, keep the keys in the
 // persistent /home share so cookies stay valid across restarts and deployments.
 var dataProtection = builder.Services.AddDataProtection().SetApplicationName("GoishiHiroi");

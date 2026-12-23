@@ -86,6 +86,19 @@ app.Use(async (http, next) =>
     await next();
 });
 
+// The minifier marks scripts and styles "cache for a year, never re-check". Then a phone keeps
+// running an old app.js after an update. Instead, browsers re-check every time (cheap: the ETag
+// makes it a 304 "not modified" when nothing changed), so an update reaches everyone at once.
+app.Use(async (http, next) =>
+{
+    if (http.Request.Path.StartsWithSegments("/js") || http.Request.Path.StartsWithSegments("/css"))
+        http.Response.OnStarting(() =>
+        {
+            http.Response.Headers.CacheControl = "no-cache";
+            return Task.CompletedTask;
+        });
+    await next();
+});
 app.UseWebOptimizer();
 app.UseDefaultFiles();
 app.UseStaticFiles(new StaticFileOptions

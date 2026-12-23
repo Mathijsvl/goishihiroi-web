@@ -1,9 +1,13 @@
 namespace GoishiHiroi.Web.Game;
 
-public sealed record Level(int Id, int Size, IReadOnlyList<Cell> Stones)
+/// <param name="Id">1-based position within its pack.</param>
+/// <param name="Tip">Tutorial text shown above the board; null for normal levels.</param>
+public sealed record Level(int Id, int Size, IReadOnlyList<Cell> Stones, string? Tip = null)
 {
+    public bool IsTutorial => Tip is not null;
+
     /// <summary>Builds a level from rows like "..o.o..." where 'o' is a stone.</summary>
-    public static Level FromRows(int id, IReadOnlyList<string> rows)
+    public static Level FromRows(int id, IReadOnlyList<string> rows, string? tip = null)
     {
         var size = rows.Count;
         var stones = new List<Cell>();
@@ -18,6 +22,39 @@ public sealed record Level(int Id, int Size, IReadOnlyList<Cell> Stones)
         }
 
         if (stones.Count == 0) throw new InvalidDataException($"Level {id} has no stones.");
-        return new Level(id, size, stones);
+        return new Level(id, size, stones, tip);
+    }
+
+    /// <summary>The level as rows of '.' and 'o' — the format used in the level files.</summary>
+    public string[] ToRows()
+    {
+        var set = Stones.ToHashSet();
+        return Enumerable.Range(0, Size)
+            .Select(y => new string(Enumerable.Range(0, Size).Select(x => set.Contains(new Cell(x, y)) ? 'o' : '.').ToArray()))
+            .ToArray();
+    }
+
+    /// <summary>
+    /// The same layout under all 8 rotations/mirrors is the same puzzle.
+    /// This key is identical for all of them, so it detects disguised duplicates.
+    /// </summary>
+    public string ShapeKey()
+    {
+        var n = Size - 1;
+        Func<Cell, Cell>[] transforms =
+        [
+            c => c,
+            c => new(n - c.X, c.Y),
+            c => new(c.X, n - c.Y),
+            c => new(n - c.X, n - c.Y),
+            c => new(c.Y, c.X),
+            c => new(n - c.Y, c.X),
+            c => new(c.Y, n - c.X),
+            c => new(n - c.Y, n - c.X),
+        ];
+
+        return transforms
+            .Select(t => string.Join(';', Stones.Select(t).OrderBy(c => c.Y).ThenBy(c => c.X).Select(c => $"{c.X},{c.Y}")))
+            .Min(StringComparer.Ordinal)!;
     }
 }

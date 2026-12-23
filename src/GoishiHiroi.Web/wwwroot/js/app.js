@@ -27,8 +27,8 @@
       return res.json();
     },
     progress: () => api.get('/api/progress'),
-    level: (id) => api.get(`/api/levels/${id}`),
-    solve: (id, moves) => api.post(`/api/levels/${id}/solve`, { moves }),
+    level: (pack, id) => api.get(`/api/packs/${encodeURIComponent(pack)}/levels/${id}`),
+    solve: (pack, id, moves) => api.post(`/api/packs/${encodeURIComponent(pack)}/levels/${id}/solve`, { moves }),
   };
 
   // ---------------------------------------------------------------- rules (mirrors Game/Rules.cs)
@@ -66,8 +66,10 @@
   // ---------------------------------------------------------------- state
 
   const state = {
-    progress: null,   // { total, unlocked, completed[] }
+    progress: null,   // { packs: [{ id, name, size, total, unlocked, completed[], tutorials }] }
+    packId: null,     // which series is being played; "main" is the campaign
     levelId: 0,
+    tip: null,        // tutorial text for the current level
     size: 8,
     stones: [],       // [{x,y}] as given by the server
     remaining: new Set(),
@@ -83,6 +85,9 @@
   const $ = (id) => document.getElementById(id);
   const el = {
     board: $('board'),
+    tip: $('tip'),
+    levelLabel: $('levelLabel'),
+    packTabs: $('packTabs'),
     levelNumber: $('levelNumber'),
     levelTotal: $('levelTotal'),
     stonesLeft: $('stonesLeft'),
@@ -273,11 +278,21 @@
     refresh();
 
     try {
-      state.progress = await api.solve(state.levelId, state.moves.map((m) => [m.x, m.y]));
-      const last = state.levelId >= state.progress.total;
+      state.progress = await api.solve(state.packId, state.levelId, state.moves.map((m) => [m.x, m.y]));
+      const pack = currentPack();
+      const last = state.levelId >= pack.total;
+      const tutorialDone = state.tip && state.levelId === pack.tutorials;
+      const nextSize = pack.sizes[state.levelId]; // sizes[] is 0-based, so this is the next level's board
+      const boardGrows = !last && nextSize > state.size;
+
+      let text = `${state.tip ? 'Tutorial' : 'Level'} ${state.levelId} of ${state.tip ? pack.tutorials : pack.total}.`;
+      if (tutorialDone) text = 'You know the rules. From here on, the levels slowly get harder.';
+      if (boardGrows) text += ` Next, the board grows to ${nextSize} × ${nextSize}.`;
+      if (last) text = `You’ve cleared all ${pack.total} levels. More are on the way.`;
+
       showVerdict({
-        title: last ? 'Every stone gathered' : 'Cleared',
-        text: last ? 'You’ve finished all the levels. More are on the way.' : `Level ${state.levelId} of ${state.progress.total}.`,
+        title: last ? 'Every stone gathered' : tutorialDone ? 'Tutorial complete' : state.tip ? 'Got it' : 'Cleared',
+        text,
         action: last ? null : 'next',
       });
     } catch {
@@ -316,17 +331,28 @@
 
   // ---------------------------------------------------------------- levels
 
-  async function loadLevel(id) {
+  const currentPack = () => packById(state.packId);
+  const packById = (id) => state.progress.packs.find((p) => p.id === id);
+
+  async function loadLevel(packId, id) {
     state.busy = true;
     try {
-      const level = await api.level(id);
+      const level = await api.level(packId, id);
+      state.packId = level.pack;
       state.levelId = level.id;
       state.size = level.size;
+      state.tip = level.tip || null;
       state.stones = level.stones.map(([x, y]) => ({ x, y }));
       state.busy = false;
+      localStorage.setItem('gh.pack', level.pack);
+
+      const pack = currentPack();
+      el.levelLabel.textContent = state.tip ? 'Tutorial' : 'Level';
       el.levelNumber.textContent = String(level.id).padStart(2, '0');
-      el.levelTotal.textContent = `/ ${state.progress.total}`;
-      document.title = `Level ${level.id} — Goishi Hiroi`;
+      el.levelTotal.textContent = `/ ${pack.total}${state.progress.packs.length > 1 ? ` · ${pack.name}` : ''}`;
+      el.tip.textContent = state.tip || '';
+      el.tip.hidden = !state.tip;
+      document.title = `${state.tip ? 'Tutorial' : 'Level'} ${level.id} — Goishi Hiroi`;
       drawBoard();
       restart();
     } catch {
@@ -335,29 +361,56 @@
     }
   }
 
-  function openLevels() {
-    const p = state.progress;
+  function openLevels(packId = state.packId) {
+    const packs = state.progress.packs;
+    const p = packById(packId);
     const done = new Set(p.completed);
     el.levelsSummary.textContent = `${done.size} of ${p.total} cleared`;
-    el.levelGrid.replaceChildren();
 
+    // Tabs appear as soon as there's more than one pack (e.g. a future daily puzzle).
+    el.packTabs.hidden = packs.length < 2;
+    el.packTabs.replaceChildren(...packs.map((pk) => {
+      const tab = document.createElement('button');
+      tab.type = 'button';
+      tab.setAttribute('role', 'tab');
+      tab.setAttribute('aria-selected', String(pk.id === p.id));
+      tab.textContent = pk.name;
+      tab.addEventListener('click', () => openLevels(pk.id));
+      return tab;
+    }));
+
+    el.levelGrid.replaceChildren();
+    let chapter = '';
     for (let i = 1; i <= p.total; i++) {
+      // A heading whenever a new part starts: the tutorial, then each board size.
+      const size = p.sizes[i - 1];
+      const title = i <= p.tutorials ? 'Tutorial' : `${size} × ${size}`;
+      if (title !== chapter) {
+        chapter = title;
+        const h = document.createElement('li');
+        h.className = 'level-chapter';
+        h.textContent = title;
+        h.setAttribute('aria-hidden', 'true');
+        el.levelGrid.appendChild(h);
+      }
+
       const li = document.createElement('li');
       const status = done.has(i) ? 'done' : i <= p.unlocked ? 'open' : 'locked';
-      li.className = `level-cell ${status}${i === state.levelId ? ' current' : ''}`;
+      const isCurrent = p.id === state.packId && i === state.levelId;
+      li.className = `level-cell ${status}${isCurrent ? ' current' : ''}${i <= p.tutorials ? ' tutorial' : ''}`;
       const b = document.createElement('button');
       b.type = 'button';
       b.textContent = i;
       b.disabled = status === 'locked';
-      b.setAttribute('aria-label', `Level ${i}${status === 'done' ? ', cleared' : status === 'locked' ? ', locked' : ''}`);
+      b.setAttribute('aria-label', `${i <= p.tutorials ? 'Tutorial' : 'Level'} ${i}${status === 'done' ? ', cleared' : status === 'locked' ? ', locked' : ''}`);
       b.addEventListener('click', () => {
         el.levelsSheet.close();
-        loadLevel(i);
+        loadLevel(p.id, i);
       });
       li.appendChild(b);
       el.levelGrid.appendChild(li);
     }
-    el.levelsSheet.showModal();
+    if (!el.levelsSheet.open) el.levelsSheet.showModal();
     el.levelGrid.querySelector('.current button, .open button')?.focus();
   }
 
@@ -373,12 +426,12 @@
   // ---------------------------------------------------------------- wiring
 
   el.btnRestart.addEventListener('click', restart);
-  $('btnLevels').addEventListener('click', openLevels);
-  $('btnVerdictLevels').addEventListener('click', openLevels);
+  $('btnLevels').addEventListener('click', () => openLevels());
+  $('btnVerdictLevels').addEventListener('click', () => openLevels());
   $('btnRules').addEventListener('click', () => el.rulesSheet.showModal());
   el.btnNext.addEventListener('click', () => {
     const action = el.btnNext.dataset.action;
-    if (action === 'next') loadLevel(state.levelId + 1);
+    if (action === 'next') loadLevel(state.packId, state.levelId + 1);
     else if (action === 'restart') restart();
     else if (action === 'retry') complete();
   });
@@ -388,7 +441,6 @@
       if (e.target === dialog || e.target.closest('[data-close]')) dialog.close();
     });
   }
-  el.rulesSheet.addEventListener('close', () => localStorage.setItem('gh.rulesSeen', '1'));
 
   const KEY_DIRS = { ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'left', ArrowRight: 'right', w: 'up', s: 'down', a: 'left', d: 'right' };
 
@@ -413,7 +465,9 @@
       say('Couldn’t reach the server. Refresh to try again.');
       return;
     }
-    await loadLevel(state.progress.unlocked);
-    if (!localStorage.getItem('gh.rulesSeen')) el.rulesSheet.showModal();
+    // Continue in the pack played last (normally the campaign), at the furthest unlocked level.
+    // New players start at tutorial 1, which explains the rules on the board itself.
+    const pack = packById(localStorage.getItem('gh.pack')) || state.progress.packs[0];
+    await loadLevel(pack.id, pack.unlocked);
   })();
 })();

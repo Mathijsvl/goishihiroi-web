@@ -4,37 +4,73 @@ namespace GoishiHiroi.Tests;
 
 public class LevelTests
 {
-    private static readonly LevelCatalog Catalog = LevelCatalog.LoadFromFile(
-        Path.Combine(AppContext.BaseDirectory, "Levels", "levels.json"));
+    private static readonly LevelCatalog Catalog = LevelCatalog.LoadFromDirectory(
+        Path.Combine(AppContext.BaseDirectory, "Levels"));
 
-    public static TheoryData<int> LevelIds()
+    public static TheoryData<string, int> AllLevels()
     {
-        var data = new TheoryData<int>();
-        foreach (var level in Catalog.All) data.Add(level.Id);
+        var data = new TheoryData<string, int>();
+        foreach (var pack in Catalog.Packs)
+            foreach (var level in pack.Levels)
+                data.Add(pack.Id, level.Id);
+        return data;
+    }
+
+    public static TheoryData<string> AllPacks()
+    {
+        var data = new TheoryData<string>();
+        foreach (var pack in Catalog.Packs) data.Add(pack.Id);
         return data;
     }
 
     [Theory]
-    [MemberData(nameof(LevelIds))]
-    public void Every_level_can_be_solved(int id)
+    [MemberData(nameof(AllLevels))]
+    public void Every_level_can_be_solved(string packId, int levelId)
     {
-        var level = Catalog.Get(id)!;
+        var level = Catalog.GetPack(packId)!.Get(levelId)!;
         var solution = Solver.Solve(level);
 
         Assert.NotNull(solution);
         Assert.True(Rules.IsValidSolution(level, solution));
     }
 
-    [Fact]
-    public void Levels_are_unique()
+    [Theory]
+    [MemberData(nameof(AllPacks))]
+    public void No_level_repeats_another_even_rotated_or_mirrored(string packId)
     {
-        var duplicates = Catalog.All
-            .GroupBy(l => string.Join(';', l.Stones.OrderBy(s => s.Y).ThenBy(s => s.X)))
+        var duplicates = Catalog.GetPack(packId)!.Levels
+            .GroupBy(l => l.ShapeKey())
             .Where(g => g.Count() > 1)
             .Select(g => string.Join(" = ", g.Select(l => l.Id)))
             .ToList();
 
-        Assert.True(duplicates.Count == 0, "Duplicate levels: " + string.Join(", ", duplicates));
+        Assert.True(duplicates.Count == 0, "Same puzzle: " + string.Join(", ", duplicates));
+    }
+
+    [Theory]
+    [MemberData(nameof(AllPacks))]
+    public void Tutorial_levels_come_first(string packId)
+    {
+        var levels = Catalog.GetPack(packId)!.Levels;
+        var tutorials = levels.TakeWhile(l => l.IsTutorial).Count();
+
+        Assert.All(levels.Skip(tutorials), l => Assert.False(l.IsTutorial, $"Level {l.Id} is a tutorial after normal levels."));
+    }
+
+    [Theory]
+    [MemberData(nameof(AllPacks))]
+    public void Levels_get_harder_within_each_board_size(string packId)
+    {
+        // The campaign is a series of chapters (5×5, 6×6, …). Each chapter goes from easy to
+        // hard; a new, bigger board may start a little easier again. LevelLab 'add' keeps this order.
+        var levels = Catalog.GetPack(packId)!.Levels.Where(l => !l.IsTutorial).ToList();
+
+        for (int i = 1; i < levels.Count; i++)
+        {
+            if (levels[i].Size != levels[i - 1].Size) continue;
+            var (before, now) = (Difficulty.Analyse(levels[i - 1]).Score, Difficulty.Analyse(levels[i]).Score);
+            Assert.True(now >= before, $"Level {levels[i].Id} (score {now}) is easier than level {levels[i - 1].Id} (score {before}).");
+        }
     }
 }
 
@@ -64,5 +100,15 @@ public class RuleTests
     {
         var level = Level.FromRows(1, ["o..", ".o.", "..."]);
         Assert.False(Rules.IsValidSolution(level, [new(0, 0), new(1, 1)]));
+    }
+
+    [Fact]
+    public void Rotated_and_mirrored_layouts_count_as_the_same_puzzle()
+    {
+        var a = Level.FromRows(1, ["oo.", "...", "..o"]);
+        var b = Level.FromRows(2, ["o..", "...", ".oo"]); // a rotated 180°
+        var c = Level.FromRows(3, ["o.o", "...", "..o"]);
+        Assert.Equal(a.ShapeKey(), b.ShapeKey());
+        Assert.NotEqual(a.ShapeKey(), c.ShapeKey());
     }
 }

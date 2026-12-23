@@ -3,15 +3,25 @@ using Microsoft.AspNetCore.DataProtection;
 
 namespace GoishiHiroi.Web.Progress;
 
-/// <summary>Which levels a player has cleared, per pack (grid size).</summary>
+/// <summary>Which levels a player has cleared, per pack.</summary>
 public sealed class PlayerProgress
 {
     private readonly Dictionary<string, SortedSet<int>> _completed;
 
-    public PlayerProgress(Dictionary<string, SortedSet<int>>? completed = null) =>
+    /// <param name="playerId">The player's anonymous id; a new one is made when null.</param>
+    public PlayerProgress(Dictionary<string, SortedSet<int>>? completed = null, Guid? playerId = null)
+    {
         _completed = new(completed ?? new(), StringComparer.OrdinalIgnoreCase);
+        PlayerId = playerId ?? Guid.NewGuid();
+    }
 
     public static PlayerProgress Empty => new();
+
+    /// <summary>
+    /// A random id, only used to count players anonymously in the play statistics.
+    /// It says nothing about who the player is. Later, a player account can take it over.
+    /// </summary>
+    public Guid PlayerId { get; }
 
     public IReadOnlyDictionary<string, SortedSet<int>> ByPack => _completed;
 
@@ -65,7 +75,7 @@ public sealed class CookieProgressStore(IDataProtectionProvider dataProtection, 
             // The first cookie version (a plain list for the old 8×8-only numbering) is
             // deliberately ignored: those level numbers no longer match the campaign.
             var packs = (data.P ?? new()).ToDictionary(kv => kv.Key, kv => new SortedSet<int>(kv.Value));
-            return new PlayerProgress(packs);
+            return new PlayerProgress(packs, data.Id);
         }
         catch
         {
@@ -76,7 +86,7 @@ public sealed class CookieProgressStore(IDataProtectionProvider dataProtection, 
 
     public void Save(HttpContext http, PlayerProgress progress)
     {
-        var data = new CookieData(progress.ByPack.ToDictionary(kv => kv.Key, kv => kv.Value.ToArray()));
+        var data = new CookieData(progress.ByPack.ToDictionary(kv => kv.Key, kv => kv.Value.ToArray()), progress.PlayerId);
         http.Response.Cookies.Append(CookieName, _protector.Protect(JsonSerializer.Serialize(data)), new CookieOptions
         {
             HttpOnly = true,
@@ -89,5 +99,6 @@ public sealed class CookieProgressStore(IDataProtectionProvider dataProtection, 
     }
 
     /// <param name="P">Completed levels per pack id.</param>
-    private sealed record CookieData(Dictionary<string, int[]>? P);
+    /// <param name="Id">Anonymous player id (cookies from before the statistics have none).</param>
+    private sealed record CookieData(Dictionary<string, int[]>? P, Guid? Id = null);
 }

@@ -1,0 +1,106 @@
+@page "/stats"
+@model GoishiHiroi.Web.Pages.StatsModel
+@using System.Globalization
+@{
+    var r = Model.Report;
+    var maxVisits = r is null ? 0 : Math.Max(1, r.Days.Max(d => d.Visits));
+    var maxReached = r is null ? 0 : Math.Max(1, r.Levels.Max(l => l.Reached));
+    string Pct(double? v) => v is null ? "–" : v.Value.ToString("P0", CultureInfo.InvariantCulture);
+    string Time(int? s) => s is null ? "–" : s < 60 ? $"{s}s" : $"{s / 60}m {s % 60:00}s";
+}
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex, nofollow">
+  <title>Stats — Goishi Hiroi</title>
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/css/stats.css">
+</head>
+<body>
+<main class="stats">
+  <header class="stats-head">
+    <h1>碁石拾い <span>stats</span></h1>
+    @if (r is not null)
+    {
+      <p>Updated @r.GeneratedAt.ToString("d MMM yyyy, HH:mm", CultureInfo.InvariantCulture) UTC · anonymous, no personal data</p>
+    }
+  </header>
+
+  @if (Model.Problem is not null)
+  {
+    <p class="problem">@Model.Problem</p>
+  }
+  else if (r is not null)
+  {
+    <section class="cards">
+      <div><b>@r.PlayersToday.ToString("N0")</b><span>players today</span></div>
+      <div><b>@r.PlayersLast7Days.ToString("N0")</b><span>players, last 7 days</span></div>
+      <div><b>@r.VisitsLast7Days.ToString("N0")</b><span>visits, last 7 days</span></div>
+      <div><b>@r.PlayersAllTime.ToString("N0")</b><span>players all time</span></div>
+      <div><b>@r.PlayersFinished.ToString("N0")</b><span>finished all levels</span></div>
+    </section>
+
+    <section>
+      <h2>Visits — last 30 days</h2>
+      <table class="days">
+        <thead><tr><th>Day</th><th class="num">Visits</th><th class="num">Players</th><th></th></tr></thead>
+        <tbody>
+        @foreach (var d in r.Days)
+        {
+          <tr class="@(d.Visits == 0 ? "quiet" : null)">
+            <td>@d.Day.ToString("ddd d MMM", CultureInfo.InvariantCulture)</td>
+            <td class="num">@d.Visits</td>
+            <td class="num">@d.Players</td>
+            <td class="bar"><meter min="0" max="@maxVisits" value="@d.Visits"></meter></td>
+          </tr>
+        }
+        </tbody>
+      </table>
+    </section>
+
+    <section>
+      <h2>Levels — @r.PackName</h2>
+      <p class="hint">
+        <b>Reached</b>: players who opened the level. <b>Cleared</b>: of those, how many solved it.
+        <b>Fails</b>: average stuck or restarted attempts before the first clear.
+        <b>Time</b>: typical time to the first clear. <b>Here now</b>: players for whom this is the furthest level,
+        of which <b>stopped</b> haven't played for 7 days.
+      </p>
+      <div class="table-scroll">
+      <table class="levels">
+        <thead>
+          <tr>
+            <th class="num">#</th><th>Board</th><th>Label</th>
+            <th class="num">Reached</th><th></th><th class="num">Cleared</th>
+            <th class="num">Fails</th><th class="num">Time</th>
+            <th class="num">Here now</th><th class="num">Stopped</th>
+          </tr>
+        </thead>
+        <tbody>
+        @foreach (var l in r.Levels)
+        {
+          var hard = l.SolveRate is < 0.6 || l.FailsPerSolver is > 5;
+          <tr class="@(hard ? "hard" : null)">
+            <td class="num">@l.Level</td>
+            <td>@l.Size×@l.Size</td>
+            <td>@l.Label</td>
+            <td class="num">@l.Reached</td>
+            <td class="bar"><meter min="0" max="@maxReached" value="@l.Reached"></meter></td>
+            <td class="num">@l.Solved <small>@Pct(l.SolveRate)</small></td>
+            <td class="num">@(l.FailsPerSolver?.ToString("0.0", CultureInfo.InvariantCulture) ?? "–")</td>
+            <td class="num">@Time(l.MedianSeconds)</td>
+            <td class="num">@(l.AtLevel == 0 ? "" : l.AtLevel)</td>
+            <td class="num">@(l.StoppedHere == 0 ? "" : l.StoppedHere)</td>
+          </tr>
+        }
+        </tbody>
+      </table>
+      </div>
+      <p class="hint">Rows in red: fewer than 60% clear it, or players fail more than 5 times on average. Candidates to make easier or move later.</p>
+    </section>
+  }
+</main>
+</body>
+</html>

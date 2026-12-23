@@ -20,6 +20,7 @@ Open http://localhost:5224. Run the tests with `dotnet test`.
 | Levels | `Levels/main.json` | The campaign: readable grids (`o` = stone), each level its own board size. Level numbers are the order in the file; levels with a `tip` are the tutorial. Stored outside `wwwroot`, so the browser only ever gets a level the player has unlocked. Extra files in `Levels/` become extra series (e.g. a daily puzzle later). |
 | Progress | `Progress/ProgressStore.cs` | Per pack, in an encrypted, HttpOnly cookie (ASP.NET Data Protection). No database yet. Swap `IProgressStore` for a database version later. |
 | API | `Program.cs` | `GET /api/progress`, `GET /api/packs/{pack}/levels/{id}`, `POST /api/packs/{pack}/levels/{id}/solve` |
+| Statistics | `Stats/`, `Data/`, `Pages/Stats.cshtml` | Anonymous play events (visits, levels opened, stuck, restarts, clears) saved to Azure SQL with EF Core every 6 hours. Private page `/stats` behind a password. Setup: [docs/stats-setup.md](docs/stats-setup.md). |
 | Level tool | `tools/GoishiHiroi.LevelLab` | Design-time only: generate, analyse and add levels. Not part of the website. |
 | Front end | `wwwroot/` | Plain HTML, CSS and one JS file: no framework and no Node build. Minified automatically in Production. |
 

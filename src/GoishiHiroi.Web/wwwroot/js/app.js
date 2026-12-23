@@ -28,7 +28,19 @@
     },
     progress: () => api.get('/api/progress'),
     level: (pack, id) => api.get(`/api/packs/${encodeURIComponent(pack)}/levels/${id}`),
-    solve: (pack, id, moves) => api.post(`/api/packs/${encodeURIComponent(pack)}/levels/${id}/solve`, { moves }),
+    solve: (pack, id, moves, elapsedMs) =>
+      api.post(`/api/packs/${encodeURIComponent(pack)}/levels/${id}/solve`, { moves, elapsedMs }),
+
+    /** Tells the server about a failed attempt, for the anonymous play statistics. Fire and forget. */
+    attempt(pack, id, outcome, moves, elapsedMs) {
+      fetch(`/api/packs/${encodeURIComponent(pack)}/levels/${id}/attempt`, {
+        method: 'POST',
+        credentials: 'same-origin',
+        keepalive: true,
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ outcome, moves, elapsedMs }),
+      }).catch(() => {});
+    },
   };
 
   // ---------------------------------------------------------------- rules (mirrors Game/Rules.cs)
@@ -70,6 +82,7 @@
     packId: null,     // which series is being played; "main" is the campaign
     levelId: 0,
     tip: null,        // tutorial text for the current level
+    openedAt: 0,      // when the level was opened (performance.now), for the statistics
     size: 8,
     stones: [],       // [{x,y}] as given by the server
     remaining: new Set(),
@@ -249,6 +262,16 @@
     say(message);
   }
 
+  /** Time since the level was opened, restarts included (for the statistics). */
+  const elapsedMs = () => Math.round(performance.now() - state.openedAt);
+
+  /** Restart chosen by the player in the middle of an attempt: counts as a failed attempt. */
+  function restartByPlayer() {
+    if (!state.busy && !state.finished && state.moves.length > 0)
+      api.attempt(state.packId, state.levelId, 'restart', state.moves.length, elapsedMs());
+    restart();
+  }
+
   function restart() {
     if (state.busy) return;
     state.remaining = new Set(state.stones.map((s) => key(s.x, s.y)));
@@ -264,6 +287,7 @@
 
   function stuck() {
     state.finished = true;
+    api.attempt(state.packId, state.levelId, 'stuck', state.moves.length, elapsedMs());
     showVerdict({
       stuck: true,
       title: 'No way forward',
@@ -279,7 +303,7 @@
     refresh();
 
     try {
-      state.progress = await api.solve(state.packId, state.levelId, state.moves.map((m) => [m.x, m.y]));
+      state.progress = await api.solve(state.packId, state.levelId, state.moves.map((m) => [m.x, m.y]), elapsedMs());
       const pack = currentPack();
       const last = state.levelId >= pack.total;
       const tutorialDone = state.tip && state.levelId === pack.tutorials;
@@ -344,6 +368,7 @@
       state.size = level.size;
       state.tip = level.tip || null;
       state.stones = level.stones.map(([x, y]) => ({ x, y }));
+      state.openedAt = performance.now();
       state.busy = false;
       localStorage.setItem('gh.pack', level.pack);
 
@@ -438,7 +463,7 @@
 
   // ---------------------------------------------------------------- wiring
 
-  el.btnRestart.addEventListener('click', restart);
+  el.btnRestart.addEventListener('click', restartByPlayer);
   $('btnLevels').addEventListener('click', () => openLevels());
   $('btnVerdictLevels').addEventListener('click', () => openLevels());
   $('btnRules').addEventListener('click', () => el.rulesSheet.showModal());
@@ -463,7 +488,7 @@
     const k = e.key.length === 1 ? e.key.toLowerCase() : e.key;
 
     if (KEY_DIRS[k]) { e.preventDefault(); step(KEY_DIRS[k]); }
-    else if (k === 'r') restart();
+    else if (k === 'r') restartByPlayer();
     else if (k === 'l') openLevels();
     else if (k === '?' || k === 'h') el.rulesSheet.showModal();
     else if (k === 'Enter' && !el.verdict.hidden && !el.btnNext.hidden && document.activeElement !== el.btnNext) el.btnNext.click();

@@ -1,0 +1,48 @@
+/* Private statistics page (/stats). Same palette as the game, plain and readable. */
+
+:root {
+  --paper: #f1ebdf;
+  --card: #f8f4ec;
+  --ink: #1d1b18;
+  --ink-soft: #5f574c;
+  --ink-faint: #a39885;
+  --rule: #d6ccb9;
+  --shu: #c0392b;
+  --serif: "Yu Mincho", "YuMincho", "Hiragino Mincho ProN", "Noto Serif JP", Georgia, serif;
+  --sans: "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, "Helvetica Neue", Arial, sans-serif;
+}
+
+* { box-sizing: border-box; }
+html { background: var(--paper); color: var(--ink); font: 14px/1.5 var(--sans); }
+body { margin: 0; }
+
+.stats { max-width: 1040px; margin: 0 auto; padding: 32px 24px 64px; }
+
+.stats-head { border-bottom: 1px solid var(--ink); padding-bottom: 14px; margin-bottom: 24px; }
+.stats-head h1 { margin: 0; font: 400 30px/1.1 var(--serif); letter-spacing: .06em; }
+.stats-head h1 span { font: 11px var(--sans); letter-spacing: .3em; text-transform: uppercase; color: var(--ink-soft); margin-left: 8px; }
+.stats-head p { margin: 6px 0 0; color: var(--ink-soft); font-size: 12px; }
+
+h2 { font: 400 20px var(--serif); margin: 36px 0 10px; }
+.hint { color: var(--ink-soft); font-size: 12px; max-width: 760px; }
+.problem { padding: 14px 16px; border-left: 2px solid var(--shu); background: var(--card); }
+
+.cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 12px; }
+.cards div { background: var(--card); border: 1px solid var(--rule); border-radius: 6px; padding: 14px 16px; }
+.cards b { display: block; font: 400 30px/1.1 var(--serif); font-variant-numeric: lining-nums tabular-nums; }
+.cards span { color: var(--ink-soft); font-size: 12px; }
+
+.table-scroll { overflow-x: auto; }
+table { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nums; }
+th { text-align: left; font-weight: 600; font-size: 11px; letter-spacing: .08em; text-transform: uppercase; color: var(--ink-soft); border-bottom: 1px solid var(--ink); padding: 6px 8px; white-space: nowrap; }
+td { border-bottom: 1px solid var(--rule); padding: 5px 8px; white-space: nowrap; }
+.num { text-align: right; }
+td small { color: var(--ink-faint); margin-left: 4px; }
+
+.days { max-width: 560px; }
+tr.quiet td { color: var(--ink-faint); }
+tr.hard td { color: var(--shu); }
+
+.bar { width: 40%; }
+.days .bar { width: 50%; }
+meter { width: 100%; height: 8px; }

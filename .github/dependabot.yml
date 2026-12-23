@@ -11,6 +11,10 @@ updates:
       # Bundle minor and patch updates into one PR a week; majors get their own PR.
       nuget-minor-and-patch:
         update-types: [minor, patch]
+    ignore:
+      # A new major EF Core version needs a new major .NET version; upgrade those together by hand.
+      - dependency-name: "Microsoft.EntityFrameworkCore*"
+        update-types: ["version-update:semver-major"]
     open-pull-requests-limit: 5
 
   - package-ecosystem: github-actions

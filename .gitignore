@@ -483,3 +483,6 @@ $RECYCLE.BIN/
 
 # Claude Code local settings
 .claude/settings.local.json
+
+# Local runtime data (play events waiting to be saved)
+src/GoishiHiroi.Web/App_Data/

@@ -1,8 +1,11 @@
 using System.Threading.RateLimiting;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.HttpOverrides;
+using GoishiHiroi.Web.Data;
 using GoishiHiroi.Web.Game;
 using GoishiHiroi.Web.Progress;
+using GoishiHiroi.Web.Stats;
+using Microsoft.EntityFrameworkCore;
 
 var builder = WebApplication.CreateBuilder(args);
 var isDev = builder.Environment.IsDevelopment();
@@ -25,6 +28,22 @@ if (Environment.GetEnvironmentVariable("WEBSITE_INSTANCE_ID") is not null && azu
 
 builder.Services.AddSingleton<IProgressStore, CookieProgressStore>();
 
+// Play statistics go to the database in connection string "Game" (Azure SQL; LocalDB when
+// developing). Without one the site works exactly the same, just without statistics.
+if (builder.Configuration.GetConnectionString("Game") is { Length: > 0 } gameDb)
+{
+    builder.Services.AddDbContext<GameDb>(o => o.UseSqlServer(gameDb, sql => sql.EnableRetryOnFailure()));
+    builder.Services.AddSingleton<QueuedPlayEvents>();
+    builder.Services.AddSingleton<IPlayEvents>(sp => sp.GetRequiredService<QueuedPlayEvents>());
+    builder.Services.AddHostedService<PlayEventWriter>();
+}
+else
+{
+    builder.Services.AddSingleton<IPlayEvents, NoPlayEvents>();
+}
+
+builder.Services.AddRazorPages(); // only the private /stats page
+
 // Azure App Service sits behind a front end that terminates HTTPS. Read the real client IP
 // (for the rate limiter) and scheme from its headers. ForwardLimit = 1 only trusts the entry
 // Azure itself adds, so a client can't spoof its IP with a fake X-Forwarded-For header.
@@ -45,6 +64,10 @@ builder.Services.AddRateLimiter(o =>
     o.AddPolicy("api", http => RateLimitPartition.GetFixedWindowLimiter(
         http.Connection.RemoteIpAddress?.ToString() ?? "unknown",
         _ => new FixedWindowRateLimiterOptions { PermitLimit = 120, Window = TimeSpan.FromMinutes(1) }));
+    // Few tries per minute on the password-protected stats page, against password guessing.
+    o.AddPolicy("stats", http => RateLimitPartition.GetFixedWindowLimiter(
+        http.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+        _ => new FixedWindowRateLimiterOptions { PermitLimit = 20, Window = TimeSpan.FromMinutes(1) }));
 });
 
 var hostRedirects = (builder.Configuration.GetSection("HostRedirects").Get<HostRedirect[]>() ?? [])
@@ -108,29 +131,36 @@ app.UseStaticFiles(new StaticFileOptions
     OnPrepareResponse = ctx => ctx.Context.Response.Headers.CacheControl = "no-cache", // revalidate with ETag
 });
 app.UseRateLimiter();
+app.UseWhen(http => http.Request.Path.StartsWithSegments("/stats"), stats => stats.UseMiddleware<StatsPassword>());
+
+app.MapRazorPages().RequireRateLimiting("stats");
 
 var api = app.MapGroup("/api").RequireRateLimiting("api");
 
 // GET  /api/progress                          → every pack with the player's progress
 // GET  /api/packs/{pack}/levels/{id}          → one level, only if it's unlocked
 // POST /api/packs/{pack}/levels/{id}/solve    → checks the moves; on success records progress
+// POST /api/packs/{pack}/levels/{id}/attempt  → a failed attempt (stuck or restarted), for the statistics
 
-api.MapGet("/progress", (HttpContext http, IProgressStore store, LevelCatalog catalog) =>
+api.MapGet("/progress", (HttpContext http, IProgressStore store, LevelCatalog catalog, IPlayEvents events) =>
 {
     var progress = store.Load(http);
-    if (!progress.IsEmpty) store.Save(http, progress); // keeps the cookie from expiring
+    store.Save(http, progress); // keeps the cookie from expiring, and gives new players their anonymous id
+    events.Record(progress.PlayerId, PlayEventKind.Visit); // called once each time the game is opened
     return Results.Ok(ToDto(progress, catalog));
 });
 
-api.MapGet("/packs/{packId}/levels/{id:int}", (string packId, int id, HttpContext http, IProgressStore store, LevelCatalog catalog) =>
+api.MapGet("/packs/{packId}/levels/{id:int}", (string packId, int id, HttpContext http, IProgressStore store, LevelCatalog catalog, IPlayEvents events) =>
 {
     if (catalog.GetPack(packId) is not { } pack || pack.Get(id) is not { } level) return Results.NotFound();
-    if (!store.Load(http).CanPlay(pack.Id, id)) return Results.StatusCode(StatusCodes.Status403Forbidden);
+    var progress = store.Load(http);
+    if (!progress.CanPlay(pack.Id, id)) return Results.StatusCode(StatusCodes.Status403Forbidden);
 
+    events.Record(progress.PlayerId, PlayEventKind.LevelOpened, pack.Id, id);
     return Results.Ok(new LevelDto(pack.Id, level.Id, level.Size, level.Stones.Select(s => new[] { s.X, s.Y }).ToArray(), level.Tip, level.Label));
 });
 
-api.MapPost("/packs/{packId}/levels/{id:int}/solve", (string packId, int id, SolveRequest body, HttpContext http, IProgressStore store, LevelCatalog catalog) =>
+api.MapPost("/packs/{packId}/levels/{id:int}/solve", (string packId, int id, SolveRequest body, HttpContext http, IProgressStore store, LevelCatalog catalog, IPlayEvents events) =>
 {
     if (catalog.GetPack(packId) is not { } pack || pack.Get(id) is not { } level) return Results.NotFound();
 
@@ -147,10 +177,27 @@ api.MapPost("/packs/{packId}/levels/{id:int}/solve", (string packId, int id, Sol
 
     progress.MarkCompleted(pack.Id, id);
     store.Save(http, progress);
+    events.Record(progress.PlayerId, PlayEventKind.Solved, pack.Id, id, moves.Count, ClampElapsed(body.ElapsedMs));
     return Results.Ok(ToDto(progress, catalog));
 });
 
+api.MapPost("/packs/{packId}/levels/{id:int}/attempt", (string packId, int id, AttemptRequest body, HttpContext http, IProgressStore store, LevelCatalog catalog, IPlayEvents events) =>
+{
+    if (catalog.GetPack(packId) is not { } pack || pack.Get(id) is null) return Results.NotFound();
+    var progress = store.Load(http);
+    if (!progress.CanPlay(pack.Id, id)) return Results.StatusCode(StatusCodes.Status403Forbidden);
+
+    PlayEventKind? kind = body.Outcome switch { "stuck" => PlayEventKind.Stuck, "restart" => PlayEventKind.Restarted, _ => null };
+    if (kind is null) return Results.BadRequest();
+
+    events.Record(progress.PlayerId, kind.Value, pack.Id, id, Math.Clamp(body.Moves, 0, 256), ClampElapsed(body.ElapsedMs));
+    return Results.NoContent();
+});
+
 app.Run();
+
+// Time on a level as reported by the browser; capped at a day so one forgotten tab can't skew the numbers.
+static int? ClampElapsed(int? ms) => ms is null ? null : Math.Clamp(ms.Value, 0, 24 * 60 * 60 * 1000);
 
 static ProgressDto ToDto(PlayerProgress p, LevelCatalog catalog) => new(catalog.Packs
     .Select(pack => new PackDto(
@@ -169,7 +216,8 @@ record ProgressDto(PackDto[] Packs);
 // show how hard each one is. Labels are "Tutorial", "Easy", "Medium", "Hard", "Expert" or "Master".
 record PackDto(string Id, string Name, int Total, int Unlocked, int[] Completed, int Tutorials, int[] Sizes, string?[] Labels);
 record LevelDto(string Pack, int Id, int Size, int[][] Stones, string? Tip, string? Label);
-record SolveRequest(int[][]? Moves);
+record SolveRequest(int[][]? Moves, int? ElapsedMs = null);
+record AttemptRequest(string? Outcome, int Moves, int? ElapsedMs);
 record HostRedirect(string From, string To);
 
 public partial class Program;

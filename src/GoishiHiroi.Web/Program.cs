@@ -135,14 +135,21 @@ app.Use(async (http, next) =>
 // The game page links its script and stylesheet with a version made from their contents
 // (app.js?v=3f9c2a1b). Every deploy that changes them gives them a new address, so no browser,
 // however stubborn its cache, can combine a new page with an old script or stylesheet.
-var gamePage = VersionedGamePage(app.Environment.WebRootPath);
+// The same for the privacy page, at /privacy.
+var pages = new Dictionary<string, string>
+{
+    ["/"] = VersionedGamePage(app.Environment.WebRootPath, "index.html"),
+    ["/index.html"] = VersionedGamePage(app.Environment.WebRootPath, "index.html"),
+    ["/privacy"] = VersionedGamePage(app.Environment.WebRootPath, "privacy.html"),
+};
 app.Use(async (http, next) =>
 {
-    if (HttpMethods.IsGet(http.Request.Method) && http.Request.Path.Value is "/" or "/index.html")
+    if ((HttpMethods.IsGet(http.Request.Method) || HttpMethods.IsHead(http.Request.Method))
+        && pages.TryGetValue(http.Request.Path.Value ?? "", out var page))
     {
         http.Response.ContentType = "text/html; charset=utf-8";
         http.Response.Headers.CacheControl = "no-cache";
-        await http.Response.WriteAsync(gamePage);
+        await http.Response.WriteAsync(page);
         return;
     }
     await next();
@@ -229,10 +236,10 @@ api.MapPost("/packs/{packId}/levels/{id:int}/attempt", (string packId, int id, A
 
 app.Run();
 
-// index.html with "?v=…" after /js/app.js and /css/site.css replaced by a hash of each file.
-static string VersionedGamePage(string webRoot)
+// A page with "?v=…" after each /js/… and /css/… file replaced by a hash of that file.
+static string VersionedGamePage(string webRoot, string file)
 {
-    var html = File.ReadAllText(Path.Combine(webRoot, "index.html"));
+    var html = File.ReadAllText(Path.Combine(webRoot, file));
     return System.Text.RegularExpressions.Regex.Replace(html, @"(/(?:js|css)/[\w.-]+\.(?:js|css))(\?v=[^""]*)?""", m =>
     {
         var file = Path.Combine(webRoot, m.Groups[1].Value.TrimStart('/'));

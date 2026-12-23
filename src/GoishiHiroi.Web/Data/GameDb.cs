@@ -5,7 +5,7 @@ namespace GoishiHiroi.Web.Data;
 
 /// <summary>
 /// The game's database (Azure SQL in production, LocalDB when developing).
-/// For now it only holds anonymous play events; player profiles and purchases can be added later.
+/// Holds anonymous play events and the daily puzzles; player profiles and purchases can be added later.
 /// Change the model → add a migration:
 ///   dotnet ef migrations add &lt;Name&gt; --project src/GoishiHiroi.Web --output-dir Data/Migrations
 /// Migrations are applied automatically when the site starts.
@@ -13,6 +13,7 @@ namespace GoishiHiroi.Web.Data;
 public sealed class GameDb(DbContextOptions<GameDb> options) : DbContext(options)
 {
     public DbSet<PlayEvent> PlayEvents => Set<PlayEvent>();
+    public DbSet<DailyPuzzle> DailyPuzzles => Set<DailyPuzzle>();
 
     protected override void OnModelCreating(ModelBuilder model)
     {
@@ -21,6 +22,10 @@ public sealed class GameDb(DbContextOptions<GameDb> options) : DbContext(options
         e.HasIndex(x => x.At);
         e.HasIndex(x => new { x.Pack, x.Level, x.Kind });
         e.HasIndex(x => x.PlayerId);
+
+        var d = model.Entity<DailyPuzzle>();
+        d.HasKey(x => x.Day);
+        d.Property(x => x.Rows).HasMaxLength(200).IsRequired();
     }
 }
 
@@ -51,6 +56,16 @@ public sealed class PlayEvent
     public int? Moves { get; set; }
     /// <summary>Time since the level was opened, in milliseconds (restarts included).</summary>
     public int? ElapsedMs { get; set; }
+}
+
+/// <summary>The puzzle of one day. Once stored it never changes: everyone gets the same one, also later in the archive.</summary>
+public sealed class DailyPuzzle
+{
+    public DateOnly Day { get; set; }
+    /// <summary>The board as rows of 'o' (stone) and '.' (empty), joined with '/'.</summary>
+    public string Rows { get; set; } = "";
+    public double Score { get; set; }
+    public DateTime CreatedAt { get; set; } // UTC
 }
 
 /// <summary>Lets `dotnet ef` create the context without running the website.</summary>

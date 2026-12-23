@@ -112,6 +112,28 @@ public class StatsTests : IDisposable
     }
 
     [Fact]
+    public async Task Measures_daily_puzzles_by_date()
+    {
+        var day = new DateOnly(2027, 1, 9);
+        var puzzle = Level.FromRows(20270109, ["o.o", "...", "o.o"], score: 3.7);
+        void Daily(Guid player, PlayEventKind kind, double hoursAgo, int? ms = null) =>
+            _db.PlayEvents.Add(new PlayEvent { PlayerId = player, Kind = kind, At = Now.AddHours(-hoursAgo), Pack = "daily", Level = 20270109, ElapsedMs = ms });
+
+        Daily(Ann, PlayEventKind.LevelOpened, 3);
+        Daily(Ann, PlayEventKind.Stuck, 2.9);
+        Daily(Ann, PlayEventKind.Solved, 2.8, 120_000);
+        Daily(Bob, PlayEventKind.LevelOpened, 2);
+        Add(Cas, PlayEventKind.LevelOpened, 1, 9); // level 9 of the campaign: not the same thing
+        await _db.SaveChangesAsync();
+
+        var r = await StatsQueries.BuildAsync(_db, Pack, Now, daily: [(day, puzzle)]);
+
+        var d = Assert.Single(r.Daily);
+        Assert.Equal((day, "Expert", 2, 1), (d.Day, d.Label, d.Reached, d.Solved));
+        Assert.Equal((1.0, 120), (d.FailsPerSolver!.Value, d.MedianSeconds!.Value));
+    }
+
+    [Fact]
     public async Task Works_without_any_data()
     {
         var r = await Report();

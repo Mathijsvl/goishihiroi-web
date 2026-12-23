@@ -260,7 +260,8 @@ button { font: inherit; color: inherit; }
 
 .controls {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  grid-auto-columns: 1fr;
+  grid-auto-flow: column;
   border-top: 1px solid var(--rule);
   margin-top: 8px;
 }
@@ -281,6 +282,14 @@ button { font: inherit; color: inherit; }
   transition: color .15s;
 }
 .ctl:last-child { border-right: 0; }
+.ctl[hidden] { display: none; }
+.ctl span { white-space: nowrap; }
+/* Four buttons on a small board: drop the keyboard hints rather than wrap the labels. */
+.controls { container-type: inline-size; }
+@container (max-width: 520px) {
+  .ctl kbd { display: none; }
+  .ctl { padding-left: 2px; padding-right: 2px; }
+}
 .ctl:hover { color: var(--ink); }
 .ctl:disabled { color: var(--ink-faint); cursor: default; }
 
@@ -393,6 +402,17 @@ kbd {
   color: var(--ink-soft);
 }
 .level-cell.locked .cell-diff { color: var(--ink-faint); }
+
+/* Daily puzzles: a calendar, Monday to Sunday */
+.level-grid.daily { grid-template-columns: repeat(7, 1fr); }
+.level-grid.daily .weekday {
+  font-size: 10px;
+  letter-spacing: .1em;
+  text-align: center;
+  color: var(--ink-faint);
+  margin-bottom: -12px;
+}
+.level-cell.today .cell-diff { color: var(--shu); }
 .level-chapter {
   grid-column: 1 / -1;
   margin: 10px 0 -4px;

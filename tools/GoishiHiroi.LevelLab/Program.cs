@@ -1,5 +1,6 @@
-// LevelLab — a small command-line tool for designing Goishi Hiroi levels. Design time only:
-// the website never generates anything; every player gets the same levels from Levels/*.json.
+// LevelLab — a small command-line tool for designing Goishi Hiroi levels. The campaign levels
+// are made here, at design time; every player gets the same levels from Levels/*.json.
+// (The website only generates the daily puzzles, with the same LevelGenerator.)
 //
 //   analyze   <pack.json>
 //       Lists every level with its board size and difficulty score.
@@ -18,8 +19,14 @@
 //       difficulty (optionally only within a score range), adds them easy → hard, and
 //       removes them from the pool. What stays in a pool is the reserve for later levels.
 //       Pool levels with a tutorial tip keep their order and are taken first.
+//
+//   daily     <first-date> [--days 7]
+//       Previews the daily puzzles the website will make from that date (e.g. 2027-01-04),
+//       with how long each took. Same dates give the same puzzles as on the site (when no
+//       duplicates of earlier days get in the way).
 
 using System.Globalization;
+using GoishiHiroi.Web.Daily;
 using GoishiHiroi.Web.Game;
 
 CultureInfo.DefaultThreadCurrentCulture = CultureInfo.InvariantCulture;
@@ -31,7 +38,7 @@ if (args.Length < 2)
 }
 
 var command = args[0];
-var path = Path.GetFullPath(args[1]);
+var path = command == "daily" ? args[1] : Path.GetFullPath(args[1]);
 var options = ParseOptions(args.Skip(2).ToArray());
 
 switch (command)
@@ -49,6 +56,9 @@ switch (command)
         var scored = LevelCatalog.LoadPack(path);
         LevelCatalog.SavePack(path, scored with { Levels = scored.Levels.Select(WithScore).ToList() });
         Analyze(LevelCatalog.LoadPack(path));
+        break;
+    case "daily":
+        PreviewDaily(DateOnly.Parse(args[1]), int.Parse(options.GetValueOrDefault("days", "7")));
         break;
     default:
         Console.WriteLine($"Unknown command '{command}'.");
@@ -145,7 +155,7 @@ static void Generate(string path, Dictionary<string, string> options)
         {
             lock (gate) if (added.Count >= count) return;
 
-            var path = Generator.Walk(size, random.Next(minStones, maxStones + 1), random);
+            var path = LevelGenerator.Walk(size, random.Next(minStones, maxStones + 1), random);
             if (path is null || Analyse(path) is not { } current) continue;
 
             for (int step = 0; step < 400 && stopwatch.Elapsed < timeLimit; step++)
@@ -166,7 +176,7 @@ static void Generate(string path, Dictionary<string, string> options)
 
                 var keep = random.Next(1, path.Count);
                 var stones = Math.Clamp(path.Count + random.Next(-1, 2), minStones, maxStones);
-                var next = Generator.Walk(size, stones, random, path.Take(keep).ToList());
+                var next = LevelGenerator.Walk(size, stones, random, path.Take(keep).ToList());
                 if (next is null || Analyse(next) is not { } d) continue;
                 Interlocked.Increment(ref tried);
 
@@ -187,6 +197,20 @@ static void Generate(string path, Dictionary<string, string> options)
     Console.WriteLine($"Added {added.Count} levels to {Path.GetFileName(path)}. Use 'add' to move levels into the campaign.");
 }
 
+static void PreviewDaily(DateOnly first, int days)
+{
+    var seen = new HashSet<string>();
+    for (var day = first; day < first.AddDays(days); day = day.AddDays(1))
+    {
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+        var level = DailyPuzzles.Generate(day, l => seen.Add(l.ShapeKey()));
+        Console.WriteLine(level is null
+            ? $"{day:ddd dd MMM}  none found  {watch.Elapsed.TotalSeconds,5:0.0}s"
+            : $"{day:ddd dd MMM}  {level.Size}×{level.Size}  {level.Stones.Count,2} stones  {level.Score,5:0.00} {level.Label,-7} {watch.Elapsed.TotalSeconds,5:0.0}s");
+        if (level is not null) foreach (var row in level.ToRows()) Console.WriteLine("    " + row);
+    }
+}
+
 static Level WithScore(Level level) => level with { Score = Math.Round(Difficulty.Analyse(level).Score, 2) };
 
 static Dictionary<string, string> ParseOptions(string[] a)
@@ -198,86 +222,3 @@ static Dictionary<string, string> ParseOptions(string[] a)
 
 static (int, int) Range(string s) { var p = s.Split('-'); return (int.Parse(p[0]), int.Parse(p[^1])); }
 static (double, double) RangeD(string s) { var p = s.Split('-'); return (double.Parse(p[0]), double.Parse(p[^1])); }
-
-
-/// <summary>
-/// Builds a level by walking a legal path: every new stone is reached from the previous one
-/// in a straight line, turning but never reversing. Stones are never placed on a stretch the
-/// path has already crossed (that stone would block the earlier move). So every generated
-/// level has at least one solution by construction — the walk itself.
-/// </summary>
-static class Generator
-{
-    private static readonly Direction[] Directions = [Direction.Up, Direction.Right, Direction.Down, Direction.Left];
-
-    /// <summary>
-    /// Returns the stones in solving order (a valid solution), or null if the walk got stuck.
-    /// With a <paramref name="prefix"/> (the start of an earlier walk) it continues from there.
-    /// </summary>
-    public static List<Cell>? Walk(int size, int stones, Random random, List<Cell>? prefix = null)
-    {
-        var path = new List<Cell>();
-        var placed = new HashSet<Cell>();
-        var crossed = new HashSet<Cell>(); // cells a move passed over; no stone may go there later
-        var last = Direction.None;
-
-        if (prefix is { Count: > 0 })
-        {
-            path.Add(prefix[0]);
-            placed.Add(prefix[0]);
-            for (int i = 1; i < prefix.Count; i++)
-            {
-                last = Rules.DirectionBetween(prefix[i - 1], prefix[i]);
-                Cross(prefix[i - 1], prefix[i], last, crossed);
-                path.Add(prefix[i]);
-                placed.Add(prefix[i]);
-            }
-        }
-        else
-        {
-            var first = new Cell(random.Next(size), random.Next(size));
-            path.Add(first);
-            placed.Add(first);
-        }
-
-        var at = path[^1];
-        while (path.Count < stones)
-        {
-            var options = new List<(Cell Target, Direction Dir)>();
-            foreach (var dir in Directions)
-            {
-                if (Rules.IsReverse(last, dir)) continue;
-                var (dx, dy) = Rules.Step(dir);
-                for (int x = at.X + dx, y = at.Y + dy; x >= 0 && y >= 0 && x < size && y < size; x += dx, y += dy)
-                {
-                    var c = new Cell(x, y);
-                    if (!placed.Contains(c) && !crossed.Contains(c)) options.Add((c, dir));
-                }
-            }
-            if (options.Count == 0) return null;
-
-            // Prefer short hops: they create tight clusters with many tempting wrong turns,
-            // which is what makes hand-made levels hard. Long jumps stay possible.
-            var weights = options.Select(o => 1.0 / Math.Pow(Math.Abs(o.Target.X - at.X) + Math.Abs(o.Target.Y - at.Y), 1.6)).ToArray();
-            var roll = random.NextDouble() * weights.Sum();
-            var pickIndex = 0;
-            while (pickIndex < weights.Length - 1 && (roll -= weights[pickIndex]) > 0) pickIndex++;
-
-            var (target, d) = options[pickIndex];
-            Cross(at, target, d, crossed);
-            path.Add(target);
-            placed.Add(target);
-            at = target;
-            last = d;
-        }
-
-        return path;
-    }
-
-    private static void Cross(Cell from, Cell to, Direction dir, HashSet<Cell> crossed)
-    {
-        var (sx, sy) = Rules.Step(dir);
-        for (int x = from.X + sx, y = from.Y + sy; (x, y) != (to.X, to.Y); x += sx, y += sy)
-            crossed.Add(new Cell(x, y));
-    }
-}

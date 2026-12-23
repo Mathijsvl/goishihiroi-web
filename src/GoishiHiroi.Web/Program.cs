@@ -1,6 +1,7 @@
 using System.Threading.RateLimiting;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.HttpOverrides;
+using GoishiHiroi.Web.Daily;
 using GoishiHiroi.Web.Data;
 using GoishiHiroi.Web.Game;
 using GoishiHiroi.Web.Progress;
@@ -41,6 +42,11 @@ else
 {
     builder.Services.AddSingleton<IPlayEvents, NoPlayEvents>();
 }
+
+// The daily puzzle: generated days ahead in the background, stored in the database when there is one.
+builder.Services.AddSingleton(TimeProvider.System);
+builder.Services.AddSingleton<DailyPuzzles>();
+builder.Services.AddHostedService<DailyPuzzleMaker>();
 
 builder.Services.AddRazorPages(); // only the private /stats page
 
@@ -141,6 +147,10 @@ var api = app.MapGroup("/api").RequireRateLimiting("api");
 // GET  /api/packs/{pack}/levels/{id}          → one level, only if it's unlocked
 // POST /api/packs/{pack}/levels/{id}/solve    → checks the moves; on success records progress
 // POST /api/packs/{pack}/levels/{id}/attempt  → a failed attempt (stuck or restarted), for the statistics
+// GET  /api/daily                             → the daily puzzles up to today, with the player's solved days
+//
+// The daily puzzles use the same level endpoints with pack "daily" and the date as level
+// number: /api/packs/daily/levels/20261223. Every day up to today is open; later days don't exist yet.
 
 api.MapGet("/progress", (HttpContext http, IProgressStore store, LevelCatalog catalog, IPlayEvents events) =>
 {
@@ -150,22 +160,24 @@ api.MapGet("/progress", (HttpContext http, IProgressStore store, LevelCatalog ca
     return Results.Ok(ToDto(progress, catalog));
 });
 
-api.MapGet("/packs/{packId}/levels/{id:int}", (string packId, int id, HttpContext http, IProgressStore store, LevelCatalog catalog, IPlayEvents events) =>
-{
-    if (catalog.GetPack(packId) is not { } pack || pack.Get(id) is not { } level) return Results.NotFound();
-    var progress = store.Load(http);
-    if (!progress.CanPlay(pack.Id, id)) return Results.StatusCode(StatusCodes.Status403Forbidden);
+api.MapGet("/daily", (HttpContext http, IProgressStore store, DailyPuzzles daily) =>
+    Results.Ok(ToDailyDto(store.Load(http), daily)));
 
-    events.Record(progress.PlayerId, PlayEventKind.LevelOpened, pack.Id, id);
-    return Results.Ok(new LevelDto(pack.Id, level.Id, level.Size, level.Stones.Select(s => new[] { s.X, s.Y }).ToArray(), level.Tip, level.Label));
+api.MapGet("/packs/{packId}/levels/{id:int}", (string packId, int id, HttpContext http, IProgressStore store, LevelCatalog catalog, DailyPuzzles daily, IPlayEvents events) =>
+{
+    var progress = store.Load(http);
+    var (pack, level, result) = Find(packId, id, progress, catalog, daily);
+    if (level is null) return result;
+
+    events.Record(progress.PlayerId, PlayEventKind.LevelOpened, pack, id);
+    return Results.Ok(new LevelDto(pack, level.Id, level.Size, level.Stones.Select(s => new[] { s.X, s.Y }).ToArray(), level.Tip, level.Label));
 });
 
-api.MapPost("/packs/{packId}/levels/{id:int}/solve", (string packId, int id, SolveRequest body, HttpContext http, IProgressStore store, LevelCatalog catalog, IPlayEvents events) =>
+api.MapPost("/packs/{packId}/levels/{id:int}/solve", (string packId, int id, SolveRequest body, HttpContext http, IProgressStore store, LevelCatalog catalog, DailyPuzzles daily, IPlayEvents events) =>
 {
-    if (catalog.GetPack(packId) is not { } pack || pack.Get(id) is not { } level) return Results.NotFound();
-
     var progress = store.Load(http);
-    if (!progress.CanPlay(pack.Id, id)) return Results.StatusCode(StatusCodes.Status403Forbidden);
+    var (pack, level, result) = Find(packId, id, progress, catalog, daily);
+    if (level is null) return result;
 
     var moves = body.Moves?
         .Where(m => m is { Length: 2 })
@@ -175,22 +187,25 @@ api.MapPost("/packs/{packId}/levels/{id:int}/solve", (string packId, int id, Sol
     if (moves is null || moves.Count == 0 || moves.Count > 256 || !Rules.IsValidSolution(level, moves))
         return Results.BadRequest(new { error = "That solution isn't valid." });
 
-    progress.MarkCompleted(pack.Id, id);
+    var isDaily = DailyPuzzles.TryParseId(id, out var day) && pack == DailyPuzzles.PackId;
+    if (isDaily) progress.MarkDailySolved(day);
+    else progress.MarkCompleted(pack, id);
     store.Save(http, progress);
-    events.Record(progress.PlayerId, PlayEventKind.Solved, pack.Id, id, moves.Count, ClampElapsed(body.ElapsedMs));
-    return Results.Ok(ToDto(progress, catalog));
+    events.Record(progress.PlayerId, PlayEventKind.Solved, pack, id, moves.Count, ClampElapsed(body.ElapsedMs));
+    // The answer has the same shape as GET /progress, or GET /daily for a daily puzzle.
+    return isDaily ? Results.Ok(ToDailyDto(progress, daily)) : Results.Ok(ToDto(progress, catalog));
 });
 
-api.MapPost("/packs/{packId}/levels/{id:int}/attempt", (string packId, int id, AttemptRequest body, HttpContext http, IProgressStore store, LevelCatalog catalog, IPlayEvents events) =>
+api.MapPost("/packs/{packId}/levels/{id:int}/attempt", (string packId, int id, AttemptRequest body, HttpContext http, IProgressStore store, LevelCatalog catalog, DailyPuzzles daily, IPlayEvents events) =>
 {
-    if (catalog.GetPack(packId) is not { } pack || pack.Get(id) is null) return Results.NotFound();
     var progress = store.Load(http);
-    if (!progress.CanPlay(pack.Id, id)) return Results.StatusCode(StatusCodes.Status403Forbidden);
+    var (pack, level, result) = Find(packId, id, progress, catalog, daily);
+    if (level is null) return result;
 
     PlayEventKind? kind = body.Outcome switch { "stuck" => PlayEventKind.Stuck, "restart" => PlayEventKind.Restarted, _ => null };
     if (kind is null) return Results.BadRequest();
 
-    events.Record(progress.PlayerId, kind.Value, pack.Id, id, Math.Clamp(body.Moves, 0, 256), ClampElapsed(body.ElapsedMs));
+    events.Record(progress.PlayerId, kind.Value, pack, id, Math.Clamp(body.Moves, 0, 256), ClampElapsed(body.ElapsedMs));
     return Results.NoContent();
 });
 
@@ -198,6 +213,36 @@ app.Run();
 
 // Time on a level as reported by the browser; capped at a day so one forgotten tab can't skew the numbers.
 static int? ClampElapsed(int? ms) => ms is null ? null : Math.Clamp(ms.Value, 0, 24 * 60 * 60 * 1000);
+
+// Looks up a level and checks the player may play it. Campaign levels unlock one by one; daily
+// puzzles are open up to today. Returns the level, or null with the response to send instead.
+static (string Pack, Level? Level, IResult Result) Find(string packId, int id, PlayerProgress progress, LevelCatalog catalog, DailyPuzzles daily)
+{
+    if (DailyPuzzles.IsDaily(packId))
+    {
+        // Days after today get the same 404 as days that don't exist: nothing to peek at.
+        return DailyPuzzles.TryParseId(id, out var day) && day <= daily.Today && daily.Get(day) is { } puzzle
+            ? (DailyPuzzles.PackId, puzzle, Results.Ok())
+            : (DailyPuzzles.PackId, null, Results.NotFound());
+    }
+
+    if (catalog.GetPack(packId) is not { } pack || pack.Get(id) is not { } level)
+        return (packId, null, Results.NotFound());
+    return progress.CanPlay(pack.Id, id)
+        ? (pack.Id, level, Results.Ok())
+        : (pack.Id, null, Results.StatusCode(StatusCodes.Status403Forbidden));
+}
+
+static DailyDto ToDailyDto(PlayerProgress p, DailyPuzzles daily)
+{
+    var today = daily.Today;
+    return new DailyDto(
+        today.ToString("yyyy-MM-dd"),
+        p.DailyStreak(today),
+        daily.UpTo(today)
+            .Select(d => new DayDto(DailyPuzzles.ToId(d.Day), d.Day.ToString("yyyy-MM-dd"), d.Level.Size, d.Level.Label, p.IsDailySolved(d.Day)))
+            .ToArray());
+}
 
 static ProgressDto ToDto(PlayerProgress p, LevelCatalog catalog) => new(catalog.Packs
     .Select(pack => new PackDto(
@@ -215,6 +260,9 @@ record ProgressDto(PackDto[] Packs);
 // Sizes and Labels: per level in order, so the level list can group them (5×5, 6×6, …) and
 // show how hard each one is. Labels are "Tutorial", "Easy", "Medium", "Hard", "Expert" or "Master".
 record PackDto(string Id, string Name, int Total, int Unlocked, int[] Completed, int Tutorials, int[] Sizes, string?[] Labels);
+// Days: newest first. Id is the "level number" for the level endpoints (20261223).
+record DailyDto(string Today, int Streak, DayDto[] Days);
+record DayDto(int Id, string Date, int Size, string? Label, bool Solved);
 record LevelDto(string Pack, int Id, int Size, int[][] Stones, string? Tip, string? Label);
 record SolveRequest(int[][]? Moves, int? ElapsedMs = null);
 record AttemptRequest(string? Outcome, int Moves, int? ElapsedMs);

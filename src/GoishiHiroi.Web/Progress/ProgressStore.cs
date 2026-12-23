@@ -3,16 +3,20 @@ using Microsoft.AspNetCore.DataProtection;
 
 namespace GoishiHiroi.Web.Progress;
 
-/// <summary>Which levels a player has cleared, per pack.</summary>
+/// <summary>Which levels a player has cleared, per pack, and which daily puzzles.</summary>
 public sealed class PlayerProgress
 {
     private readonly Dictionary<string, SortedSet<int>> _completed;
 
+    private readonly SortedSet<DateOnly> _dailySolved;
+
     /// <param name="playerId">The player's anonymous id; a new one is made when null.</param>
-    public PlayerProgress(Dictionary<string, SortedSet<int>>? completed = null, Guid? playerId = null)
+    /// <param name="dailySolved">Days whose daily puzzle the player solved.</param>
+    public PlayerProgress(Dictionary<string, SortedSet<int>>? completed = null, Guid? playerId = null, IEnumerable<DateOnly>? dailySolved = null)
     {
         _completed = new(completed ?? new(), StringComparer.OrdinalIgnoreCase);
         PlayerId = playerId ?? Guid.NewGuid();
+        _dailySolved = new(dailySolved ?? []);
     }
 
     public static PlayerProgress Empty => new();
@@ -40,7 +44,51 @@ public sealed class PlayerProgress
         set.Add(levelId);
     }
 
-    public bool IsEmpty => _completed.Values.All(s => s.Count == 0);
+    public bool IsEmpty => _completed.Values.All(s => s.Count == 0) && _dailySolved.Count == 0;
+
+    public IReadOnlyCollection<DateOnly> DailySolved => _dailySolved;
+
+    public bool IsDailySolved(DateOnly day) => _dailySolved.Contains(day);
+
+    public void MarkDailySolved(DateOnly day) => _dailySolved.Add(day);
+
+    /// <summary>
+    /// Days in a row with the daily puzzle solved, counting back from today. Today not solved
+    /// yet doesn't break it: then it counts from yesterday.
+    /// </summary>
+    public int DailyStreak(DateOnly today)
+    {
+        var day = _dailySolved.Contains(today) ? today : today.AddDays(-1);
+        var streak = 0;
+        while (_dailySolved.Contains(day)) { streak++; day = day.AddDays(-1); }
+        return streak;
+    }
+}
+
+/// <summary>
+/// Stores a set of days as a bit list from 1 Jan 2026 (bit n = that day + n), in base64:
+/// a year of daily puzzles takes about 60 characters of the cookie.
+/// </summary>
+public static class DaySet
+{
+    public static readonly DateOnly Epoch = new(2026, 1, 1);
+
+    public static string Encode(IEnumerable<DateOnly> days)
+    {
+        var offsets = days.Select(d => d.DayNumber - Epoch.DayNumber).Where(n => n >= 0).ToList();
+        if (offsets.Count == 0) return "";
+        var bits = new byte[offsets.Max() / 8 + 1];
+        foreach (var n in offsets) bits[n / 8] |= (byte)(1 << (n % 8));
+        return Convert.ToBase64String(bits);
+    }
+
+    public static IEnumerable<DateOnly> Decode(string? encoded)
+    {
+        if (string.IsNullOrEmpty(encoded)) yield break;
+        var bits = Convert.FromBase64String(encoded);
+        for (int i = 0; i < bits.Length * 8; i++)
+            if ((bits[i / 8] & (1 << (i % 8))) != 0) yield return Epoch.AddDays(i);
+    }
 }
 
 /// <summary>
@@ -75,7 +123,7 @@ public sealed class CookieProgressStore(IDataProtectionProvider dataProtection, 
             // The first cookie version (a plain list for the old 8×8-only numbering) is
             // deliberately ignored: those level numbers no longer match the campaign.
             var packs = (data.P ?? new()).ToDictionary(kv => kv.Key, kv => new SortedSet<int>(kv.Value));
-            return new PlayerProgress(packs, data.Id);
+            return new PlayerProgress(packs, data.Id, DaySet.Decode(data.D));
         }
         catch
         {
@@ -86,7 +134,11 @@ public sealed class CookieProgressStore(IDataProtectionProvider dataProtection, 
 
     public void Save(HttpContext http, PlayerProgress progress)
     {
-        var data = new CookieData(progress.ByPack.ToDictionary(kv => kv.Key, kv => kv.Value.ToArray()), progress.PlayerId);
+        var dailySolved = DaySet.Encode(progress.DailySolved);
+        var data = new CookieData(
+            progress.ByPack.ToDictionary(kv => kv.Key, kv => kv.Value.ToArray()),
+            progress.PlayerId,
+            dailySolved.Length > 0 ? dailySolved : null);
         http.Response.Cookies.Append(CookieName, _protector.Protect(JsonSerializer.Serialize(data)), new CookieOptions
         {
             HttpOnly = true,
@@ -100,5 +152,6 @@ public sealed class CookieProgressStore(IDataProtectionProvider dataProtection, 
 
     /// <param name="P">Completed levels per pack id.</param>
     /// <param name="Id">Anonymous player id (cookies from before the statistics have none).</param>
-    private sealed record CookieData(Dictionary<string, int[]>? P, Guid? Id = null);
+    /// <param name="D">Solved daily puzzles, see <see cref="DaySet"/>.</param>
+    private sealed record CookieData(Dictionary<string, int[]>? P, Guid? Id = null, string? D = null);
 }

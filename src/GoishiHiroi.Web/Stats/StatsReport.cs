@@ -13,7 +13,8 @@ public sealed record StatsReport(
     IReadOnlyList<DayRow> Days,
     string PackName,
     int PlayersFinished,
-    IReadOnlyList<LevelRow> Levels);
+    IReadOnlyList<LevelRow> Levels,
+    IReadOnlyList<DailyRow> Daily);
 
 /// <summary>Visits = times the game was opened; Players = different players that day.</summary>
 public sealed record DayRow(DateOnly Day, int Visits, int Players);
@@ -38,11 +39,27 @@ public sealed record LevelRow(
     public double? SolveRate => Reached == 0 ? null : (double)Solved / Reached;
 }
 
+/// <summary>One daily puzzle: same measures as a level. Score is the generator's difficulty score.</summary>
+public sealed record DailyRow(
+    DateOnly Day,
+    int Size,
+    string? Label,
+    double? Score,
+    int Reached,
+    int Solved,
+    double? FailsPerSolver,
+    int? MedianSeconds)
+{
+    public double? SolveRate => Reached == 0 ? null : (double)Solved / Reached;
+}
+
 public static class StatsQueries
 {
     public static readonly TimeSpan StoppedAfter = TimeSpan.FromDays(7);
 
-    public static async Task<StatsReport> BuildAsync(GameDb db, LevelPack pack, DateTime nowUtc, CancellationToken ct = default)
+    /// <param name="daily">The daily puzzles to report on (newest first), e.g. the last 30 days.</param>
+    public static async Task<StatsReport> BuildAsync(GameDb db, LevelPack pack, DateTime nowUtc, CancellationToken ct = default,
+        IReadOnlyList<(DateOnly Day, Level Level)>? daily = null)
     {
         var today = nowUtc.Date;
         var since30 = today.AddDays(-29);
@@ -89,35 +106,56 @@ public static class StatsQueries
 
         var rows = pack.Levels.Select(level =>
         {
-            var list = byLevel.GetValueOrDefault(level.Id) ?? [];
-
-            var firstSolve = list
-                .Where(e => e.Kind == PlayEventKind.Solved)
-                .GroupBy(e => e.Player)
-                .ToDictionary(g => g.Key, g => g.MinBy(e => e.At)!);
-
-            var failsBeforeSolve = firstSolve.Select(s => list.Count(e =>
-                e.Player == s.Key && e.At < s.Value.At && e.Kind is PlayEventKind.Stuck or PlayEventKind.Restarted));
-
+            var m = Measure(byLevel.GetValueOrDefault(level.Id) ?? []);
             var here = players.Where(p => p.Current == level.Id).ToList();
-
             return new LevelRow(
-                level.Id,
-                level.Size,
-                level.Label,
-                Reached: list.Where(e => e.Kind == PlayEventKind.LevelOpened).Select(e => e.Player).Distinct().Count(),
-                Solved: firstSolve.Count,
-                FailsPerSolver: firstSolve.Count == 0 ? null : failsBeforeSolve.Average(),
-                MedianSeconds: Median(firstSolve.Values.Where(s => s.ElapsedMs is not null).Select(s => s.ElapsedMs!.Value / 1000)),
+                level.Id, level.Size, level.Label, m.Reached, m.Solved, m.FailsPerSolver, m.MedianSeconds,
                 AtLevel: here.Count,
                 StoppedHere: here.Count(p => nowUtc - p.LastSeen >= StoppedAfter));
         }).ToList();
+
+        // ---- daily puzzles (level number = the date, 20261223)
+        var dailyRows = new List<DailyRow>();
+        if (daily is { Count: > 0 })
+        {
+            var ids = daily.Select(d => d.Level.Id).ToList();
+            var dailyEvents = await db.PlayEvents
+                .Where(e => e.Pack == "daily" && e.Level != null && ids.Contains(e.Level.Value) && e.Kind != PlayEventKind.Visit)
+                .Select(e => new LevelEvent(e.PlayerId, e.Level!.Value, e.Kind, e.At, e.ElapsedMs))
+                .ToListAsync(ct);
+            var byDay = dailyEvents.GroupBy(e => e.Level).ToDictionary(g => g.Key, g => g.ToList());
+
+            dailyRows = daily.Select(d =>
+            {
+                var m = Measure(byDay.GetValueOrDefault(d.Level.Id) ?? []);
+                return new DailyRow(d.Day, d.Level.Size, d.Level.Label, d.Level.Score, m.Reached, m.Solved, m.FailsPerSolver, m.MedianSeconds);
+            }).ToList();
+        }
 
         return new StatsReport(
             nowUtc, playersAllTime, playersToday, players7, visits7, days,
             pack.Name,
             PlayersFinished: players.Count(p => p.Current > pack.Count),
-            rows);
+            rows,
+            dailyRows);
+    }
+
+    /// <summary>Reached, cleared, fails before the first clear and typical time, from one level's events.</summary>
+    private static (int Reached, int Solved, double? FailsPerSolver, int? MedianSeconds) Measure(List<LevelEvent> list)
+    {
+        var firstSolve = list
+            .Where(e => e.Kind == PlayEventKind.Solved)
+            .GroupBy(e => e.Player)
+            .ToDictionary(g => g.Key, g => g.MinBy(e => e.At)!);
+
+        var failsBeforeSolve = firstSolve.Select(s => list.Count(e =>
+            e.Player == s.Key && e.At < s.Value.At && e.Kind is PlayEventKind.Stuck or PlayEventKind.Restarted));
+
+        return (
+            list.Where(e => e.Kind == PlayEventKind.LevelOpened).Select(e => e.Player).Distinct().Count(),
+            firstSolve.Count,
+            firstSolve.Count == 0 ? null : failsBeforeSolve.Average(),
+            Median(firstSolve.Values.Where(s => s.ElapsedMs is not null).Select(s => s.ElapsedMs!.Value / 1000)));
     }
 
     private static int? Median(IEnumerable<int> values)

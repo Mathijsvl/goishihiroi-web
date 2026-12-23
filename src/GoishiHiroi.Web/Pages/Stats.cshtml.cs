@@ -1,3 +1,4 @@
+using GoishiHiroi.Web.Daily;
 using GoishiHiroi.Web.Data;
 using GoishiHiroi.Web.Game;
 using GoishiHiroi.Web.Stats;
@@ -7,7 +8,7 @@ using Microsoft.AspNetCore.Mvc.RazorPages;
 namespace GoishiHiroi.Web.Pages;
 
 /// <summary>The private statistics page (/stats). Access is checked by <see cref="StatsPassword"/>.</summary>
-public sealed class StatsModel(IServiceProvider services, LevelCatalog catalog, ILogger<StatsModel> log) : PageModel
+public sealed class StatsModel(IServiceProvider services, LevelCatalog catalog, DailyPuzzles daily, ILogger<StatsModel> log) : PageModel
 {
     public StatsReport? Report { get; private set; }
 
@@ -26,7 +27,8 @@ public sealed class StatsModel(IServiceProvider services, LevelCatalog catalog, 
         {
             // Creates or updates the tables if no events have been saved yet (normally the first save does it).
             await db.Database.MigrateAsync(ct);
-            Report = await StatsQueries.BuildAsync(db, catalog.Packs[0], DateTime.UtcNow, ct);
+            var lastDays = daily.UpTo(daily.Today).Take(30).ToList();
+            Report = await StatsQueries.BuildAsync(db, catalog.Packs[0], DateTime.UtcNow, ct, lastDays);
         }
         catch (Exception ex) when (!ct.IsCancellationRequested)
         {

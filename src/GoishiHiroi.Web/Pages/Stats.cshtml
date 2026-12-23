@@ -100,6 +100,43 @@
       </div>
       <p class="hint">Rows in red: fewer than 60% clear it, or players fail more than 5 times on average. Candidates to make easier or move later.</p>
     </section>
+
+    @if (r.Daily.Count > 0)
+    {
+      var maxDaily = Math.Max(1, r.Daily.Max(d => d.Reached));
+      <section>
+        <h2>Daily puzzle — last 30 days</h2>
+        <p class="hint">Same measures as the levels. <b>Score</b>: the generator's difficulty score (Easy &lt; 1.5 · Medium &lt; 2.5 · Hard &lt; 3.5 · Expert &lt; 4.5).</p>
+        <div class="table-scroll">
+        <table class="levels">
+          <thead>
+            <tr>
+              <th>Day</th><th>Board</th><th>Label</th><th class="num">Score</th>
+              <th class="num">Reached</th><th></th><th class="num">Cleared</th>
+              <th class="num">Fails</th><th class="num">Time</th>
+            </tr>
+          </thead>
+          <tbody>
+          @foreach (var d in r.Daily)
+          {
+            var hard = d.SolveRate is < 0.6 || d.FailsPerSolver is > 5;
+            <tr class="@(hard ? "hard" : null)">
+              <td>@d.Day.ToString("ddd d MMM", CultureInfo.InvariantCulture)</td>
+              <td>@d.Size×@d.Size</td>
+              <td>@d.Label</td>
+              <td class="num">@(d.Score?.ToString("0.00", CultureInfo.InvariantCulture) ?? "–")</td>
+              <td class="num">@d.Reached</td>
+              <td class="bar"><meter min="0" max="@maxDaily" value="@d.Reached"></meter></td>
+              <td class="num">@d.Solved <small>@Pct(d.SolveRate)</small></td>
+              <td class="num">@(d.FailsPerSolver?.ToString("0.0", CultureInfo.InvariantCulture) ?? "–")</td>
+              <td class="num">@Time(d.MedianSeconds)</td>
+            </tr>
+          }
+          </tbody>
+        </table>
+        </div>
+      </section>
+    }
   }
 </main>
 </body>

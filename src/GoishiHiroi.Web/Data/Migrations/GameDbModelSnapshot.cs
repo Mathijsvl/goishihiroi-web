@@ -22,6 +22,27 @@ namespace GoishiHiroi.Web.Data.Migrations
 
             SqlServerModelBuilderExtensions.UseIdentityColumns(modelBuilder);
 
+            modelBuilder.Entity("GoishiHiroi.Web.Data.DailyPuzzle", b =>
+                {
+                    b.Property<DateOnly>("Day")
+                        .HasColumnType("date");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("Rows")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("nvarchar(200)");
+
+                    b.Property<double>("Score")
+                        .HasColumnType("float");
+
+                    b.HasKey("Day");
+
+                    b.ToTable("DailyPuzzles");
+                });
+
             modelBuilder.Entity("GoishiHiroi.Web.Data.PlayEvent", b =>
                 {
                     b.Property<long>("Id")

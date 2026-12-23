@@ -162,8 +162,8 @@
     }
     svg('rect', { class: 'grid-line grid-frame', x: 0, y: 0, width: n - 1, height: n - 1 }, layers.grid);
 
-    layers.trail = svg('g', { class: 'path-layer' }, el.board);
-    layers.here = svg('g', { class: 'path-layer' }, el.board);
+    layers.trail = svg('g', {}, el.board);
+    layers.here = svg('g', {}, el.board);
     layers.stones = svg('g', {}, el.board);
     layers.fx = svg('g', {}, el.board);
 
@@ -286,6 +286,24 @@
       o.stop(t + length + 0.02);
     }
 
+    /** A soft bell: a sine tone with a quiet overtone, fading out slowly. */
+    function bell(freq, volume, length, at = 0) {
+      const a = audio();
+      if (!a) return;
+      const t = a.currentTime + at;
+      for (const [mult, part] of [[1, 1], [2.76, 0.25]]) {
+        const o = a.createOscillator();
+        o.frequency.value = freq * mult;
+        const g = a.createGain();
+        g.gain.setValueAtTime(0.0001, t);
+        g.gain.exponentialRampToValueAtTime(volume * part, t + 0.01);
+        g.gain.exponentialRampToValueAtTime(0.0001, t + length / mult);
+        o.connect(g).connect(a.destination);
+        o.start(t);
+        o.stop(t + length + 0.05);
+      }
+    }
+
     const vibrate = (pattern) => { if (navigator.vibrate) navigator.vibrate(pattern); };
 
     return {
@@ -296,6 +314,13 @@
       stuck() { if (!enabled()) return; thud(120, 0.3, 0.35); vibrate([20, 60, 20]); },
       /** During the replay: quieter clicks that rise a little in pitch. */
       replay(i, n) { if (enabled()) click(0.9 + (0.35 * i) / Math.max(1, n), 0.28); },
+      /** The last stone of the replay: a bright click with a soft bell under it. */
+      finale() {
+        if (!enabled()) return;
+        click(1.5, 0.4);
+        bell(1318.5, 0.12, 0.9);         // E6
+        bell(1975.5, 0.06, 0.7, 0.06);   // B6, a moment later
+      },
       /** No sound of its own (the replay is the celebration): a happy buzz on phones. */
       solved() { if (enabled()) vibrate([10, 40, 10, 40, 24]); },
     };
@@ -462,7 +487,7 @@
     state.here = null;
     state.lastDir = null;
     state.finished = false;
-    el.board.classList.remove('solved');
+    el.board.classList.remove('solved', 'replaying');
     hideVerdict();
     say('');
     refresh();
@@ -484,61 +509,51 @@
   let skipReplay = false;
 
   /**
-   * After a solve: the whole path again, quickly, from a full board. About two seconds at most;
-   * a tap on the board skips it. Left out for players who prefer reduced motion.
+   * After a solve: the path runs backwards, last stone first, each stone dropping back onto the
+   * board with a click that rises in pitch. About a second; a tap on the board skips it. Left out
+   * for players who prefer reduced motion. The board stays as it ends (full, no path) until the
+   * next level; state.moves keeps the solved path, for "Try again" if saving failed.
    */
   async function replay() {
     if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
     const moves = state.moves.slice();
-    const step = Math.max(55, Math.min(150, 1900 / moves.length));
+    const step = Math.max(40, Math.min(110, 1100 / moves.length));
     skipReplay = false;
 
-    await sleep(450); // let the last stone settle first
+    await sleep(380); // let the last stone lift off first
+    el.board.classList.add('replaying');
 
-    // Rewind: the red path fades out, then the stones settle back, last-picked first.
-    el.board.classList.add('replaying', 'rewinding');
-    await sleep(320);
-    state.remaining = new Set(state.stones.map((st) => key(st.x, st.y)));
-    state.moves = [];
-    state.here = null;
-    refresh();
-    const gap = Math.min(28, 420 / moves.length);
-    const returning = [];
-    moves.forEach((m, i) => {
-      const node = stoneNode(m.x, m.y);
-      if (!node) return;
-      node.style.animationDelay = `${Math.round((moves.length - 1 - i) * gap)}ms`;
-      node.classList.add('returning');
-      returning.push(node);
-    });
-    await sleep(moves.length * gap + 380);
-    for (const node of returning) {
-      node.classList.remove('returning');
-      node.style.animationDelay = '';
-    }
-    el.board.classList.remove('rewinding');
-    await sleep(120);
-
-    for (let i = 0; i < moves.length && !skipReplay; i++) {
+    for (let i = moves.length - 1; i >= 0; i--) {
       const m = moves[i];
-      liftGhost(m);
-      sound.replay(i, moves.length);
-      state.remaining.delete(key(m.x, m.y));
-      state.moves.push(m);
-      state.here = { x: m.x, y: m.y };
+      state.remaining.add(key(m.x, m.y));
+      state.moves = moves.slice(0, i);
+      state.here = i > 0 ? { x: moves[i - 1].x, y: moves[i - 1].y } : null;
       refresh();
-      await sleep(step);
+      if (!skipReplay) {
+        const node = stoneNode(m.x, m.y);
+        if (node) {
+          node.classList.add('returning');
+          node.addEventListener('animationend', () => node.classList.remove('returning'), { once: true });
+        }
+        if (i > 0) {
+          sound.replay(moves.length - 1 - i, moves.length);
+          await sleep(step);
+        } else {
+          // the first stone of the path, last one back: a bell and a ripple over the board
+          sound.finale();
+          svg('circle', { class: 'ripple', cx: m.x, cy: m.y, r: 0.45 }, layers.fx)
+            .addEventListener('animationend', (e) => e.target.remove(), { once: true });
+          await sleep(140);
+        }
+      }
     }
 
-    // Skipped or done: show the finished path.
-    state.remaining.clear();
-    state.moves = moves;
-    state.here = { x: moves[moves.length - 1].x, y: moves[moves.length - 1].y };
-    el.board.classList.remove('replaying');
-    refresh();
+    state.moves = moves; // the drawn board stays full; this is only for "Try again"
+    el.stonesLeft.textContent = 'All stones picked';
+    await sleep(skipReplay ? 0 : 260);
   }
 
-  async function complete() {
+  async function complete(withReplay = true) {
     state.finished = true;
     state.busy = true;
     el.board.classList.add('solved');
@@ -548,7 +563,7 @@
       // Check the solution with the server while the replay plays.
       const solving = api.solve(state.packId, state.levelId, state.moves.map((m) => [m.x, m.y]), elapsedMs());
       solving.catch(() => {}); // handled below, after the replay
-      await replay();
+      if (withReplay) await replay();
       const result = await solving;
       sound.solved(); // together with the result card
       if (isDaily()) {
@@ -887,7 +902,7 @@
     const action = el.btnNext.dataset.action;
     if (action === 'next') loadLevel(state.packId, state.levelId + 1);
     else if (action === 'restart') restart();
-    else if (action === 'retry') complete();
+    else if (action === 'retry') complete(false);
     else if (action === 'daily-today') loadLevel('daily', todayPuzzle().id);
     else if (action === 'campaign') continueCampaign();
   });

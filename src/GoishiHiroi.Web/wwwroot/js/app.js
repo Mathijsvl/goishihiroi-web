@@ -117,6 +117,7 @@
     btnDaily: $('btnDaily'),
     btnVerdictLevels: $('btnVerdictLevels'),
     btnPlayToday: $('btnPlayToday'),
+    boardKanji: $('boardKanji'),
     levelsTitle: $('levelsTitle'),
     levelsSheet: $('levelsSheet'),
     levelsSummary: $('levelsSummary'),
@@ -351,11 +352,11 @@
   const ACTION_LABELS = { next: 'Next level', restart: 'Restart level', retry: 'Try again' };
 
   /** action: 'next' | 'restart' | 'retry' | 'daily-today' | 'campaign' | null — what the main button does. */
-  function showVerdict({ title, text, stuck = false, action = null, label = null }) {
+  function showVerdict({ title, text, stuck = false, action = null, label = null, stamp = null }) {
     el.verdictTitle.textContent = title;
     el.verdictText.textContent = text;
     el.verdict.classList.toggle('stuck', stuck);
-    el.verdict.querySelector('.hanko').textContent = stuck ? '詰' : '済';
+    el.verdict.querySelector('.hanko').textContent = stuck ? '詰' : stamp || '済';
     el.btnNext.hidden = !action;
     el.btnNext.dataset.action = action || '';
     el.btnNext.textContent = label || ACTION_LABELS[action] || '';
@@ -403,8 +404,13 @@
       const difficulty = state.tip ? null : level.label;
       el.levelDiff.textContent = difficulty || '';
       el.levelDiff.hidden = !difficulty;
-      el.tip.textContent = state.tip || '';
-      el.tip.hidden = !state.tip;
+      // A special day (Christmas, Pi Day, Tanabata…) gets its note above the board and its kanji on the wood.
+      const special = isDaily(level.pack) ? dayById(level.id)?.special : null;
+      const note = state.tip || special?.note || '';
+      el.tip.textContent = note;
+      el.tip.hidden = !note;
+      el.boardKanji.textContent = special?.kanji || '';
+      el.boardKanji.hidden = !special;
       document.title = isDaily(level.pack)
         ? `Daily puzzle, ${fmt(isoFromId(level.id), { day: 'numeric', month: 'short' })} — Goishi Hiroi`
         : `${state.tip ? 'Tutorial' : 'Level'} ${level.id} — Goishi Hiroi`;
@@ -498,6 +504,7 @@
   const isDaily = (packId = state.packId) => packId === 'daily';
   const hasDaily = () => !!state.daily && state.daily.days.length > 0;
   const todayPuzzle = () => state.daily?.days.find((d) => d.date === state.daily.today) || null;
+  const dayById = (id) => state.daily?.days.find((d) => d.id === id) || null;
 
   /** 20261223 → "2026-12-23" */
   const isoFromId = (id) => { const s = String(id); return `${s.slice(0, 4)}-${s.slice(4, 6)}-${s.slice(6, 8)}`; };
@@ -529,8 +536,10 @@
     // Other days are one tap away under "Calendar".
     const todayOpen = today && !today.solved;
     const p = campaignPack();
+    const special = dayById(state.levelId)?.special;
     return {
-      title: 'Cleared',
+      title: special?.greeting || 'Cleared',
+      stamp: special?.kanji,
       text,
       action: todayOpen ? 'daily-today' : 'campaign',
       label: todayOpen ? 'Today’s puzzle' : `Back to ${p.unlocked <= p.tutorials ? 'tutorial' : 'level'} ${p.unlocked}`,
@@ -547,6 +556,7 @@
     el.packTabs.hidden = true;
     const today = todayPuzzle();
     el.btnPlayToday.hidden = !today || today.solved || (isDaily() && state.levelId === today.id);
+    el.btnPlayToday.textContent = today?.special ? `Play today’s puzzle · ${today.special.name}` : 'Play today’s puzzle';
 
     el.levelGrid.className = 'level-grid daily';
     el.levelGrid.replaceChildren();
@@ -583,12 +593,20 @@
           const b = document.createElement('button');
           b.type = 'button';
           b.textContent = Number(iso.slice(8));
-          b.setAttribute('aria-label', `${iso === d.today ? 'Today, ' : ''}${fmt(iso, { weekday: 'long', day: 'numeric', month: 'long' })}, ${day.size} by ${day.size}${day.label ? `, ${day.label}` : ''}${day.solved ? ', solved' : ''}`);
+          b.setAttribute('aria-label', `${iso === d.today ? 'Today, ' : ''}${fmt(iso, { weekday: 'long', day: 'numeric', month: 'long' })}${day.special ? `, ${day.special.name}` : ''}, ${day.size} by ${day.size}${day.label ? `, ${day.label}` : ''}${day.solved ? ', solved' : ''}`);
+          if (day.special) b.title = day.special.name;
           b.addEventListener('click', () => {
             el.levelsSheet.close();
             loadLevel('daily', day.id);
           });
           li.appendChild(b);
+          if (day.special) {
+            const mark = document.createElement('span');
+            mark.className = 'cell-mark';
+            mark.textContent = day.special.kanji;
+            mark.setAttribute('aria-hidden', 'true');
+            li.appendChild(mark);
+          }
           if (day.label) {
             const diff = document.createElement('span');
             diff.className = 'cell-diff';

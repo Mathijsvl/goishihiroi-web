@@ -85,3 +85,9 @@ public sealed class DailyPuzzles(TimeProvider time)
             is { } easier ? easier with { Id = ToId(day) } : null;
     }
 }
+
+/// <summary>Development only: a clock stuck at noon (UTC) of a chosen day. See "Daily:PretendToday".</summary>
+public sealed class PretendClock(DateOnly day) : TimeProvider
+{
+    public override DateTimeOffset GetUtcNow() => new(day.ToDateTime(new TimeOnly(12, 0)), TimeSpan.Zero);
+}

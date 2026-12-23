@@ -44,7 +44,11 @@ else
 }
 
 // The daily puzzle: generated days ahead in the background, stored in the database when there is one.
-builder.Services.AddSingleton(TimeProvider.System);
+// Development only: "Daily:PretendToday" (e.g. 2026-12-25) makes the site act as if it's that
+// day, to check special days in the calendar. Ignored in production.
+builder.Services.AddSingleton(isDev && DateOnly.TryParse(builder.Configuration["Daily:PretendToday"], out var pretendToday)
+    ? new PretendClock(pretendToday)
+    : TimeProvider.System);
 builder.Services.AddSingleton<DailyPuzzles>();
 builder.Services.AddHostedService<DailyPuzzleMaker>();
 
@@ -267,7 +271,7 @@ static DailyDto ToDailyDto(PlayerProgress p, DailyPuzzles daily)
         today.ToString("yyyy-MM-dd"),
         p.DailyStreak(today),
         daily.UpTo(today)
-            .Select(d => new DayDto(DailyPuzzles.ToId(d.Day), d.Day.ToString("yyyy-MM-dd"), d.Level.Size, d.Level.Label, p.IsDailySolved(d.Day)))
+            .Select(d => new DayDto(DailyPuzzles.ToId(d.Day), d.Day.ToString("yyyy-MM-dd"), d.Level.Size, d.Level.Label, p.IsDailySolved(d.Day), SpecialDays.For(d.Day)))
             .ToArray());
 }
 
@@ -289,7 +293,8 @@ record ProgressDto(PackDto[] Packs);
 record PackDto(string Id, string Name, int Total, int Unlocked, int[] Completed, int Tutorials, int[] Sizes, string?[] Labels);
 // Days: newest first. Id is the "level number" for the level endpoints (20261223).
 record DailyDto(string Today, int Streak, DayDto[] Days);
-record DayDto(int Id, string Date, int Size, string? Label, bool Solved);
+// Special: a holiday or fun date (name, kanji, note, greeting), or null on an ordinary day.
+record DayDto(int Id, string Date, int Size, string? Label, bool Solved, SpecialDay? Special);
 record LevelDto(string Pack, int Id, int Size, int[][] Stones, string? Tip, string? Label);
 record SolveRequest(int[][]? Moves, int? ElapsedMs = null);
 record AttemptRequest(string? Outcome, int Moves, int? ElapsedMs);

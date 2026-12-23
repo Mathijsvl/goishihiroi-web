@@ -404,6 +404,8 @@ kbd {
 .level-cell.locked .cell-diff { color: var(--ink-faint); }
 
 /* Daily puzzles: a calendar, Monday to Sunday */
+.sheet-action { display: block; width: 100%; margin: -6px 0 22px; }
+.sheet-action[hidden] { display: none; }
 .level-grid.daily { grid-template-columns: repeat(7, 1fr); }
 .level-grid.daily .weekday {
   font-size: 10px;
@@ -413,6 +415,33 @@ kbd {
   margin-bottom: -12px;
 }
 .level-cell.today .cell-diff { color: var(--shu); }
+
+/* Special days (holidays, Pi Day, Tanabata…): a small red seal with the day's kanji */
+.cell-mark {
+  position: absolute;
+  top: -5px;
+  right: -3px;
+  width: 17px;
+  height: 17px;
+  display: grid;
+  place-items: center;
+  border-radius: 3px;
+  transform: rotate(-8deg);
+  background: var(--shu);
+  color: #f7efe2;
+  font: 400 11px/1 var(--serif);
+  pointer-events: none;
+}
+/* …and the same kanji, faintly, in the corner of the board */
+.board-kanji {
+  position: absolute;
+  right: 1.6%;
+  bottom: 1.2%;
+  font: 400 calc(var(--board) * .055)/1 var(--serif); /* fits in the wood margin, off the grid */
+  color: rgba(110, 55, 10, .28);
+  pointer-events: none;
+}
+.board-kanji[hidden] { display: none; }
 .level-chapter {
   grid-column: 1 / -1;
   margin: 10px 0 -4px;

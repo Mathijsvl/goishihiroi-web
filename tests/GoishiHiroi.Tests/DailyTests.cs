@@ -150,3 +150,48 @@ public class DailyProgressTests
         public IFileProvider ContentRootFileProvider { get; set; } = null!;
     }
 }
+
+public class SpecialDayTests
+{
+    [Theory]
+    [InlineData(2024, "2024-03-31")]
+    [InlineData(2025, "2025-04-20")]
+    [InlineData(2027, "2027-03-28")]
+    [InlineData(2028, "2028-04-16")]
+    [InlineData(2038, "2038-04-25")] // latest possible
+    public void Easter_is_calculated_correctly(int year, string expected) =>
+        Assert.Equal(DateOnly.Parse(expected), SpecialDays.Easter(year));
+
+    [Theory]
+    [InlineData("2026-12-25", "Christmas")]
+    [InlineData("2027-01-01", "New Year’s Day")]
+    [InlineData("2027-02-06", "Lunar New Year")]
+    [InlineData("2027-03-14", "Pi Day")]
+    [InlineData("2027-03-28", "Easter")]
+    [InlineData("2027-07-07", "Tanabata")]
+    [InlineData("2027-08-13", "Friday the 13th")]
+    [InlineData("2028-02-29", "Leap Day")]
+    [InlineData("2027-10-31", "Halloween")]
+    public void Special_days_fall_on_their_dates(string date, string name) =>
+        Assert.Equal(name, SpecialDays.For(DateOnly.Parse(date))?.Name);
+
+    [Fact]
+    public void Ordinary_days_are_ordinary()
+    {
+        Assert.Null(SpecialDays.For(new DateOnly(2027, 1, 5)));
+        Assert.Null(SpecialDays.For(new DateOnly(2027, 9, 13))); // a 13th, but a Monday
+    }
+
+    [Fact]
+    public void Every_special_day_has_one_kanji_a_note_and_a_greeting()
+    {
+        var all = Enumerable.Range(0, 366 * 4).Select(i => SpecialDays.For(new DateOnly(2027, 1, 1).AddDays(i))).OfType<SpecialDay>().ToList();
+        Assert.True(all.Count > 40);
+        Assert.All(all, s =>
+        {
+            Assert.Equal(1, s.Kanji.Length);
+            Assert.False(string.IsNullOrWhiteSpace(s.Note));
+            Assert.False(string.IsNullOrWhiteSpace(s.Greeting));
+        });
+    }
+}

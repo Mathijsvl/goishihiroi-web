@@ -1,0 +1,8 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/GoishiHiroi.Web/GoishiHiroi.Web.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/GoishiHiroi.Tests/GoishiHiroi.Tests.csproj" />
+  </Folder>
+</Solution>

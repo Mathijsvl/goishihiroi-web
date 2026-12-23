@@ -1,0 +1,82 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Goishi Hiroi — 碁石拾い</title>
+  <meta name="description" content="Goishi Hiroi, the Japanese stone-picking puzzle. Pick up every stone in one unbroken path.">
+  <meta name="theme-color" content="#f1ebdf">
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/css/site.css">
+  <script src="/js/app.js" defer></script>
+</head>
+<body>
+  <div class="page">
+    <header class="masthead">
+      <h1 class="wordmark" aria-label="Goishi Hiroi">
+        <span class="wordmark-jp" aria-hidden="true">碁石拾い</span>
+        <span class="wordmark-en">Goishi Hiroi</span>
+      </h1>
+      <p class="tagline">Pick up every stone.<br>Never turn back.</p>
+    </header>
+
+    <main class="stage">
+      <div class="level-line">
+        <span class="level-label">Level</span>
+        <span class="level-number" id="levelNumber">—</span>
+        <span class="level-total" id="levelTotal"></span>
+        <span class="stones-left" id="stonesLeft" aria-live="polite"></span>
+      </div>
+
+      <div class="board-wrap">
+        <svg id="board" class="board" role="application" aria-label="Game board"></svg>
+
+        <div class="verdict" id="verdict" hidden>
+          <div class="hanko" aria-hidden="true">済</div>
+          <p class="verdict-title" id="verdictTitle">Cleared</p>
+          <p class="verdict-text" id="verdictText"></p>
+          <div class="verdict-actions">
+            <button type="button" class="btn btn-primary" id="btnNext">Next level</button>
+            <button type="button" class="btn" id="btnVerdictLevels">All levels</button>
+          </div>
+        </div>
+      </div>
+
+      <p class="hint" id="hint" aria-live="polite"></p>
+
+      <nav class="controls" aria-label="Game controls">
+        <button type="button" class="ctl" id="btnRestart"><span>Restart</span><kbd>R</kbd></button>
+        <button type="button" class="ctl" id="btnLevels"><span>Levels</span><kbd>L</kbd></button>
+        <button type="button" class="ctl" id="btnRules"><span>How to play</span><kbd>?</kbd></button>
+      </nav>
+    </main>
+  </div>
+
+  <dialog class="sheet" id="levelsSheet" aria-labelledby="levelsTitle">
+    <div class="sheet-head">
+      <h2 id="levelsTitle">Levels</h2>
+      <p class="sheet-sub" id="levelsSummary"></p>
+      <button type="button" class="sheet-close" data-close aria-label="Close">×</button>
+    </div>
+    <ol class="level-grid" id="levelGrid"></ol>
+  </dialog>
+
+  <dialog class="sheet" id="rulesSheet" aria-labelledby="rulesTitle">
+    <div class="sheet-head">
+      <h2 id="rulesTitle">How to play</h2>
+      <p class="sheet-sub">Goishi Hiroi — literally “picking up go stones”.</p>
+      <button type="button" class="sheet-close" data-close aria-label="Close">×</button>
+    </div>
+    <ol class="rules">
+      <li><span class="rule-no">一</span><p>Start on <em>any</em> stone. It is picked up.</p></li>
+      <li><span class="rule-no">二</span><p>Move up, down, left or right to the <em>next</em> stone in that line and pick it up. You can’t jump over a stone.</p></li>
+      <li><span class="rule-no">三</span><p>Go straight on or turn a corner — but never turn back the way you came.</p></li>
+      <li><span class="rule-no">四</span><p>Clear the board to finish the level.</p></li>
+    </ol>
+    <p class="rules-keys">Tap a stone, or use the arrow keys once you’ve started.</p>
+    <button type="button" class="btn btn-primary" data-close>Begin</button>
+  </dialog>
+
+  <noscript><p class="noscript">This puzzle needs JavaScript.</p></noscript>
+</body>
+</html>

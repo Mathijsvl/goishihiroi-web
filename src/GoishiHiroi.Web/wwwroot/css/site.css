@@ -14,12 +14,58 @@
   --grid: #3b2a14;
   --shu: #c0392b;          /* vermilion, used sparingly */
   --shu-soft: rgba(192, 57, 43, .14);
+  --kaya-hi: #e2bb79;
+  --kaya-lo: #d3a862;
+  --veil: rgba(241, 235, 223, .9);   /* behind the result card on the board */
+  --shadow: rgba(60, 35, 5, .55);
+  color-scheme: light;
 
   --serif: "Yu Mincho", "YuMincho", "Hiragino Mincho ProN", "Noto Serif JP", "Songti SC", Georgia, "Times New Roman", serif;
   --sans: "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, "Helvetica Neue", Arial, sans-serif;
 
   --board: min(88vw, 64vh, 600px);
   --ease: cubic-bezier(.2, .7, .2, 1);
+}
+
+/* Dark mode: follows the device, unless the player picked Light or Dark in the settings
+   (html[data-theme]). The same colours twice: once for the device setting, once for the choice. */
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --paper: #1a1815;
+    --paper-deep: #23201c;
+    --ink: #ebe3d4;
+    --ink-soft: #b2a790;
+    --ink-faint: #776d5d;
+    --rule: #39342c;
+    --kaya: #c19656;
+    --kaya-hi: #cba065;
+    --kaya-lo: #a98144;
+    --kaya-edge: #8a6630;
+    --grid: #2b1d0b;
+    --shu: #e0584b;
+    --shu-soft: rgba(224, 88, 75, .18);
+    --veil: rgba(26, 24, 21, .92);
+    --shadow: rgba(0, 0, 0, .7);
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+    --paper: #1a1815;
+  --paper-deep: #23201c;
+  --ink: #ebe3d4;
+  --ink-soft: #b2a790;
+  --ink-faint: #776d5d;
+  --rule: #39342c;
+  --kaya: #c19656;
+  --kaya-hi: #cba065;
+  --kaya-lo: #a98144;
+  --kaya-edge: #8a6630;
+  --grid: #2b1d0b;
+  --shu: #e0584b;
+  --shu-soft: rgba(224, 88, 75, .18);
+  --veil: rgba(26, 24, 21, .92);
+  --shadow: rgba(0, 0, 0, .7);
+  color-scheme: dark;
 }
 
 *, *::before, *::after { box-sizing: border-box; }
@@ -153,11 +199,11 @@ button { font: inherit; color: inherit; }
   background:
     repeating-linear-gradient(96deg, rgba(120, 70, 10, .045) 0 2px, transparent 2px 9px),
     repeating-linear-gradient(94deg, rgba(255, 240, 210, .10) 0 1px, transparent 1px 23px),
-    linear-gradient(160deg, #e2bb79, var(--kaya) 55%, #d3a862);
+    linear-gradient(160deg, var(--kaya-hi), var(--kaya) 55%, var(--kaya-lo));
   box-shadow:
     0 0 0 1px rgba(90, 60, 20, .18),
     0 6px 0 -1px var(--kaya-edge),
-    0 26px 40px -24px rgba(60, 35, 5, .55);
+    0 26px 40px -24px var(--shadow);
   touch-action: manipulation;
   user-select: none;
   -webkit-tap-highlight-color: transparent;
@@ -193,6 +239,14 @@ button { font: inherit; color: inherit; }
 @keyframes lift { to { transform: translateY(-.35px) scale(1.12); opacity: 0; } }
 
 .board.solved .trail { animation: glow 1.2s var(--ease); }
+/* The replay after a solve: no hover hints, no glow until it's done; a tap skips it */
+.board.replaying { cursor: pointer; }
+.board.replaying .stone { pointer-events: none; }
+.board.replaying .trail { animation: none; }
+.path-layer { transition: opacity .3s var(--ease); }
+.board.rewinding .path-layer { opacity: 0; }
+.stone.returning { animation: settle .34s var(--ease) backwards; }
+@keyframes settle { from { opacity: 0; transform: translateY(-.12px) scale(1.12); } }
 @keyframes glow { from { stroke-width: .14; opacity: 1; } }
 
 /* ---------- Verdict (win / stuck) ---------- */
@@ -205,7 +259,7 @@ button { font: inherit; color: inherit; }
   justify-items: center;
   gap: 6px;
   text-align: center;
-  background: rgba(241, 235, 223, .9);
+  background: var(--veil);
   backdrop-filter: blur(2px);
   border-radius: 3px;
   animation: fade .35s var(--ease);
@@ -472,6 +526,26 @@ kbd {
 }
 .rules-keys { color: var(--ink-soft); font-size: 13px; margin: 0 0 22px; }
 
+/* Settings, under the rules */
+.settings { margin: 0 0 22px; padding-top: 16px; border-top: 1px solid var(--rule); }
+.settings h3 { margin: 0 0 10px; font: 400 11px/1 var(--sans); letter-spacing: .14em; text-transform: uppercase; color: var(--ink-faint); }
+.setting { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 7px 0; font-size: 14px; }
+.choice { display: inline-flex; border: 1px solid var(--rule); border-radius: 999px; padding: 2px; }
+.choice button {
+  appearance: none; border: 0; background: none; cursor: pointer;
+  padding: 5px 12px; border-radius: 999px; font-size: 13px; color: var(--ink-soft);
+}
+.choice button[aria-pressed="true"] { background: var(--ink); color: var(--paper); }
+.settings-links { display: flex; gap: 18px; margin-top: 10px; font-size: 13px; }
+.settings-links a, .link-btn { color: var(--ink-soft); text-decoration: underline; text-underline-offset: 3px; }
+.link-btn { appearance: none; border: 0; background: none; padding: 0; cursor: pointer; font-size: 13px; }
+.link-btn[hidden], .install-steps[hidden] { display: none; }
+.install-steps { margin: 8px 0 0; padding-left: 18px; font-size: 13px; color: var(--ink-soft); }
+
+/* "Install app" under the controls, only when the browser can install it */
+.install-line { margin: 14px 0 0; text-align: center; }
+.install-line[hidden] { display: none; }
+
 .noscript { text-align: center; padding: 40px; }
 
 /* ---------- Small screens ---------- */
@@ -503,3 +577,17 @@ kbd {
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition: none !important; }
 }
+
+/* ---------- Text pages (privacy) ---------- */
+
+.doc { max-width: 640px; margin: 0 auto; padding: clamp(28px, 6vw, 72px) 22px 64px; line-height: 1.65; }
+.doc h1 { margin: 6px 0 14px; font: 400 40px/1.15 var(--serif); }
+.doc h2 { margin: 34px 0 8px; font: 400 21px/1.3 var(--serif); }
+.doc ul { padding-left: 20px; }
+.doc li { margin: 6px 0; }
+.doc a { color: var(--ink); text-underline-offset: 3px; }
+.doc code { font-size: .92em; }
+.doc-lead { font-size: 17px; color: var(--ink-soft); }
+.doc-back { margin: 0; font-size: 14px; }
+.doc-back a { color: var(--ink-soft); text-decoration: none; }
+.doc-date { margin-top: 40px; font-size: 13px; color: var(--ink-faint); }

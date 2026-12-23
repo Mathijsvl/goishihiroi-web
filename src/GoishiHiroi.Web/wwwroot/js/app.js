@@ -123,6 +123,12 @@
     levelsSummary: $('levelsSummary'),
     levelGrid: $('levelGrid'),
     rulesSheet: $('rulesSheet'),
+    soundChoice: $('soundChoice'),
+    themeChoice: $('themeChoice'),
+    installLine: $('installLine'),
+    btnInstall: $('btnInstall'),
+    btnInstallSettings: $('btnInstallSettings'),
+    installSteps: $('installSteps'),
   };
 
   const SVG = 'http://www.w3.org/2000/svg';
@@ -156,8 +162,8 @@
     }
     svg('rect', { class: 'grid-line grid-frame', x: 0, y: 0, width: n - 1, height: n - 1 }, layers.grid);
 
-    layers.trail = svg('g', {}, el.board);
-    layers.here = svg('g', {}, el.board);
+    layers.trail = svg('g', { class: 'path-layer' }, el.board);
+    layers.here = svg('g', { class: 'path-layer' }, el.board);
     layers.stones = svg('g', {}, el.board);
     layers.fx = svg('g', {}, el.board);
 
@@ -210,6 +216,166 @@
     el.btnRestart.disabled = state.moves.length === 0 || state.busy;
   }
 
+  // ---------------------------------------------------------------- sound & vibration
+
+  /**
+   * Stone sounds, made on the fly with Web Audio (no sound files): a short filtered click with a
+   * small wooden knock, like a go stone on a kaya board. Plus a tiny vibration on phones that
+   * support it. One setting turns both off ("gh.sound" = "off").
+   */
+  const sound = (() => {
+    let ctx = null;
+    const enabled = () => localStorage.getItem('gh.sound') !== 'off';
+
+    function audio() {
+      const AC = window.AudioContext || window.webkitAudioContext;
+      if (!AC) return null;
+      if (!ctx) ctx = new AC();
+      if (ctx.state === 'suspended') ctx.resume();
+      return ctx;
+    }
+
+    /** pitch ~1 = a normal stone; volume 0..1 */
+    function click(pitch = 1, volume = 0.5, at = 0) {
+      const a = audio();
+      if (!a) return;
+      const t = a.currentTime + at;
+
+      // the "tick": 30 ms of noise, fading fast, through a band-pass
+      const len = Math.floor(a.sampleRate * 0.03);
+      const buffer = a.createBuffer(1, len, a.sampleRate);
+      const data = buffer.getChannelData(0);
+      for (let i = 0; i < len; i++) data[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / len, 6);
+      const noise = a.createBufferSource();
+      noise.buffer = buffer;
+      const band = a.createBiquadFilter();
+      band.type = 'bandpass';
+      band.frequency.value = 2600 * pitch;
+      band.Q.value = 1.4;
+      const noiseGain = a.createGain();
+      noiseGain.gain.value = volume;
+      noise.connect(band).connect(noiseGain).connect(a.destination);
+      noise.start(t);
+
+      // the "knock": a quick falling tone, the wood under the stone
+      const knock = a.createOscillator();
+      knock.frequency.setValueAtTime(1100 * pitch, t);
+      knock.frequency.exponentialRampToValueAtTime(380 * pitch, t + 0.05);
+      const knockGain = a.createGain();
+      knockGain.gain.setValueAtTime(volume * 0.3, t);
+      knockGain.gain.exponentialRampToValueAtTime(0.0001, t + 0.07);
+      knock.connect(knockGain).connect(a.destination);
+      knock.start(t);
+      knock.stop(t + 0.08);
+    }
+
+    /** A soft, low tone: for "not allowed" and "stuck". */
+    function thud(freq = 150, volume = 0.25, length = 0.12) {
+      const a = audio();
+      if (!a) return;
+      const t = a.currentTime;
+      const o = a.createOscillator();
+      o.type = 'sine';
+      o.frequency.setValueAtTime(freq, t);
+      o.frequency.exponentialRampToValueAtTime(freq * 0.6, t + length);
+      const g = a.createGain();
+      g.gain.setValueAtTime(volume, t);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + length);
+      o.connect(g).connect(a.destination);
+      o.start(t);
+      o.stop(t + length + 0.02);
+    }
+
+    const vibrate = (pattern) => { if (navigator.vibrate) navigator.vibrate(pattern); };
+
+    return {
+      enabled,
+      set(on) { localStorage.setItem('gh.sound', on ? 'on' : 'off'); },
+      pick() { if (!enabled()) return; click(0.95 + Math.random() * 0.1); vibrate(8); },
+      reject() { if (!enabled()) return; thud(170, 0.22, 0.09); vibrate([14]); },
+      stuck() { if (!enabled()) return; thud(120, 0.3, 0.35); vibrate([20, 60, 20]); },
+      /** During the replay: quieter clicks that rise a little in pitch. */
+      replay(i, n) { if (enabled()) click(0.9 + (0.35 * i) / Math.max(1, n), 0.28); },
+      /** No sound of its own (the replay is the celebration): a happy buzz on phones. */
+      solved() { if (enabled()) vibrate([10, 40, 10, 40, 24]); },
+    };
+  })();
+
+  // ---------------------------------------------------------------- settings
+
+  const THEME_COLOURS = { light: '#f1ebdf', dark: '#1a1815' };
+
+  function applyTheme(theme) {
+    if (theme === 'light' || theme === 'dark') document.documentElement.dataset.theme = theme;
+    else delete document.documentElement.dataset.theme; // auto: follow the device
+    // The browser's own bar (theme-color) follows along when a theme is picked by hand.
+    for (const meta of document.querySelectorAll('meta[name="theme-color"]')) {
+      if (theme === 'light' || theme === 'dark') meta.content = THEME_COLOURS[theme];
+      else meta.content = meta.media.includes('dark') ? THEME_COLOURS.dark : THEME_COLOURS.light;
+    }
+  }
+
+  function renderSettings() {
+    const theme = localStorage.getItem('gh.theme') || 'auto';
+    for (const b of el.themeChoice.querySelectorAll('button')) b.setAttribute('aria-pressed', String(b.dataset.value === theme));
+    const soundOn = sound.enabled() ? 'on' : 'off';
+    for (const b of el.soundChoice.querySelectorAll('button')) b.setAttribute('aria-pressed', String(b.dataset.value === soundOn));
+  }
+
+  el.themeChoice.addEventListener('click', (e) => {
+    const value = e.target.closest('button')?.dataset.value;
+    if (!value) return;
+    if (value === 'auto') localStorage.removeItem('gh.theme');
+    else localStorage.setItem('gh.theme', value);
+    applyTheme(value);
+    renderSettings();
+  });
+
+  el.soundChoice.addEventListener('click', (e) => {
+    const value = e.target.closest('button')?.dataset.value;
+    if (!value) return;
+    sound.set(value === 'on');
+    renderSettings();
+    sound.pick(); // a sample, so the player hears what they switched on
+  });
+
+  // ---------------------------------------------------------------- installing as an app
+
+  // Chrome, Edge and Samsung Internet offer installing through a prompt we can trigger from a
+  // button. iPhone and iPad have no such prompt: there the button shows the two steps in Safari.
+  let installPrompt = null;
+  const isInstalled = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+  const isApple = () => /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+
+  function renderInstall() {
+    const can = !isInstalled() && (installPrompt !== null || isApple());
+    el.installLine.hidden = !can;
+    el.btnInstallSettings.hidden = !can;
+  }
+
+  async function install() {
+    if (installPrompt) {
+      installPrompt.prompt();
+      await installPrompt.userChoice.catch(() => null);
+      installPrompt = null;
+      renderInstall();
+      return;
+    }
+    // iPhone / iPad: show how, in the settings sheet.
+    el.installSteps.hidden = false;
+    if (!el.rulesSheet.open) el.rulesSheet.showModal();
+    el.installSteps.scrollIntoView({ block: 'nearest' });
+  }
+
+  window.addEventListener('beforeinstallprompt', (e) => {
+    e.preventDefault(); // we show our own, quieter button instead of the browser's banner
+    installPrompt = e;
+    renderInstall();
+  });
+  window.addEventListener('appinstalled', () => { installPrompt = null; renderInstall(); });
+  el.btnInstall.addEventListener('click', install);
+  el.btnInstallSettings.addEventListener('click', install);
+
   // ---------------------------------------------------------------- playing
 
   function tapStone(s) {
@@ -229,7 +395,10 @@
     if (!state.here) return say('Tap any stone to begin.');
     const target = nextStone(state.here, dir);
     if (target) pick(target, dir);
-    else say(state.lastDir && DIRS[state.lastDir].back === dir ? 'You can’t turn back.' : 'No stone that way.');
+    else {
+      sound.reject();
+      say(state.lastDir && DIRS[state.lastDir].back === dir ? 'You can’t turn back.' : 'No stone that way.');
+    }
   }
 
   function explain(dir) {
@@ -238,15 +407,20 @@
     return 'You can’t jump over a stone.';
   }
 
-  function pick(s, dir) {
+  /** The little "lifted off the board" animation of a picked-up stone. */
+  function liftGhost(s) {
     const node = stoneNode(s.x, s.y);
-    if (node) {
-      const ghost = node.cloneNode(true);
-      ghost.classList.remove('target', 'blocked', 'shake');
-      ghost.classList.add('lifted');
-      layers.fx.appendChild(ghost);
-      ghost.addEventListener('animationend', () => ghost.remove(), { once: true });
-    }
+    if (!node) return;
+    const ghost = node.cloneNode(true);
+    ghost.classList.remove('target', 'blocked', 'shake');
+    ghost.classList.add('lifted');
+    layers.fx.appendChild(ghost);
+    ghost.addEventListener('animationend', () => ghost.remove(), { once: true });
+  }
+
+  function pick(s, dir) {
+    liftGhost(s);
+    sound.pick();
 
     state.remaining.delete(key(s.x, s.y));
     state.moves.push({ x: s.x, y: s.y, dir });
@@ -260,6 +434,7 @@
   }
 
   function reject(s, message) {
+    sound.reject();
     const node = stoneNode(s.x, s.y);
     if (node) {
       node.classList.remove('shake');
@@ -295,6 +470,7 @@
 
   function stuck() {
     state.finished = true;
+    sound.stuck();
     api.attempt(state.packId, state.levelId, 'stuck', state.moves.length, elapsedMs());
     showVerdict({
       stuck: true,
@@ -304,6 +480,64 @@
     });
   }
 
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  let skipReplay = false;
+
+  /**
+   * After a solve: the whole path again, quickly, from a full board. About two seconds at most;
+   * a tap on the board skips it. Left out for players who prefer reduced motion.
+   */
+  async function replay() {
+    if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    const moves = state.moves.slice();
+    const step = Math.max(55, Math.min(150, 1900 / moves.length));
+    skipReplay = false;
+
+    await sleep(450); // let the last stone settle first
+
+    // Rewind: the red path fades out, then the stones settle back, last-picked first.
+    el.board.classList.add('replaying', 'rewinding');
+    await sleep(320);
+    state.remaining = new Set(state.stones.map((st) => key(st.x, st.y)));
+    state.moves = [];
+    state.here = null;
+    refresh();
+    const gap = Math.min(28, 420 / moves.length);
+    const returning = [];
+    moves.forEach((m, i) => {
+      const node = stoneNode(m.x, m.y);
+      if (!node) return;
+      node.style.animationDelay = `${Math.round((moves.length - 1 - i) * gap)}ms`;
+      node.classList.add('returning');
+      returning.push(node);
+    });
+    await sleep(moves.length * gap + 380);
+    for (const node of returning) {
+      node.classList.remove('returning');
+      node.style.animationDelay = '';
+    }
+    el.board.classList.remove('rewinding');
+    await sleep(120);
+
+    for (let i = 0; i < moves.length && !skipReplay; i++) {
+      const m = moves[i];
+      liftGhost(m);
+      sound.replay(i, moves.length);
+      state.remaining.delete(key(m.x, m.y));
+      state.moves.push(m);
+      state.here = { x: m.x, y: m.y };
+      refresh();
+      await sleep(step);
+    }
+
+    // Skipped or done: show the finished path.
+    state.remaining.clear();
+    state.moves = moves;
+    state.here = { x: moves[moves.length - 1].x, y: moves[moves.length - 1].y };
+    el.board.classList.remove('replaying');
+    refresh();
+  }
+
   async function complete() {
     state.finished = true;
     state.busy = true;
@@ -311,7 +545,12 @@
     refresh();
 
     try {
-      const result = await api.solve(state.packId, state.levelId, state.moves.map((m) => [m.x, m.y]), elapsedMs());
+      // Check the solution with the server while the replay plays.
+      const solving = api.solve(state.packId, state.levelId, state.moves.map((m) => [m.x, m.y]), elapsedMs());
+      solving.catch(() => {}); // handled below, after the replay
+      await replay();
+      const result = await solving;
+      sound.solved(); // together with the result card
       if (isDaily()) {
         state.daily = result;
         showVerdict(dailyVerdict());
@@ -634,6 +873,7 @@
 
   // ---------------------------------------------------------------- wiring
 
+  el.board.addEventListener('click', () => { if (el.board.classList.contains('replaying')) skipReplay = true; });
   el.btnRestart.addEventListener('click', restartByPlayer);
   $('btnLevels').addEventListener('click', () => openLevels());
   el.btnDaily.addEventListener('click', showDaily);
@@ -676,6 +916,12 @@
   // ---------------------------------------------------------------- start
 
   (async function boot() {
+    applyTheme(localStorage.getItem('gh.theme') || 'auto');
+    renderSettings();
+    renderInstall();
+    // The service worker makes the game installable and lets opened levels load offline.
+    if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
+
     try {
       // The daily puzzle is optional: if it can't be loaded, the campaign still works.
       [state.progress, state.daily] = await Promise.all([api.progress(), api.daily().catch(() => null)]);

@@ -5,8 +5,25 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Goishi Hiroi — 碁石拾い</title>
   <meta name="description" content="Goishi Hiroi, the Japanese stone-picking puzzle. Pick up every stone in one unbroken path.">
-  <meta name="theme-color" content="#f1ebdf">
+  <meta name="theme-color" content="#f1ebdf" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#1a1815" media="(prefers-color-scheme: dark)">
   <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
+  <link rel="manifest" href="/manifest.webmanifest">
+  <meta name="apple-mobile-web-app-title" content="Goishi Hiroi">
+
+  <!-- Link previews (WhatsApp, Slack, iMessage, social media) -->
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="Goishi Hiroi">
+  <meta property="og:title" content="Goishi Hiroi — 碁石拾い">
+  <meta property="og:description" content="The Japanese stone-picking puzzle. Pick up every stone in one unbroken path, and never turn back. A new puzzle every day.">
+  <meta property="og:url" content="https://www.goishihiroi.com/">
+  <meta property="og:image" content="https://www.goishihiroi.com/og-image.png">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="A wooden Goishi Hiroi board with black stones, and the name in Japanese">
+  <meta name="twitter:card" content="summary_large_image">
+  <script src="/js/theme.js"></script>
   <link rel="stylesheet" href="/css/site.css?v=2">
   <script src="/js/app.js?v=2" defer></script>
 </head>
@@ -54,6 +71,10 @@
         <button type="button" class="ctl" id="btnDaily" hidden><span>Daily</span><kbd>T</kbd></button>
         <button type="button" class="ctl" id="btnRules"><span>How to play</span><kbd>?</kbd></button>
       </nav>
+
+      <p class="install-line" id="installLine" hidden>
+        <button type="button" class="link-btn" id="btnInstall">Install as an app</button>
+      </p>
     </main>
   </div>
 
@@ -81,6 +102,34 @@
       <li><span class="rule-no">四</span><p>Clear the board to finish the level.</p></li>
     </ol>
     <p class="rules-keys">Tap a stone, or use the arrow keys once you’ve started.</p>
+
+    <section class="settings" aria-labelledby="settingsTitle">
+      <h3 id="settingsTitle">Settings</h3>
+      <div class="setting">
+        <span id="soundLabel">Sound &amp; vibration</span>
+        <div class="choice" role="group" aria-labelledby="soundLabel" id="soundChoice">
+          <button type="button" data-value="on">On</button>
+          <button type="button" data-value="off">Off</button>
+        </div>
+      </div>
+      <div class="setting">
+        <span id="themeLabel">Theme</span>
+        <div class="choice" role="group" aria-labelledby="themeLabel" id="themeChoice">
+          <button type="button" data-value="auto">Auto</button>
+          <button type="button" data-value="light">Light</button>
+          <button type="button" data-value="dark">Dark</button>
+        </div>
+      </div>
+      <div class="settings-links">
+        <button type="button" class="link-btn" id="btnInstallSettings" hidden>Install as an app</button>
+        <a href="/privacy">Privacy</a>
+      </div>
+      <ol class="install-steps" id="installSteps" hidden>
+        <li>Tap the <b>Share</b> button in Safari.</li>
+        <li>Choose <b>Add to Home Screen</b>.</li>
+      </ol>
+    </section>
+
     <button type="button" class="btn btn-primary" data-close>Begin</button>
   </dialog>
 

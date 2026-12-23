@@ -239,13 +239,16 @@ button { font: inherit; color: inherit; }
 @keyframes lift { to { transform: translateY(-.35px) scale(1.12); opacity: 0; } }
 
 .board.solved .trail { animation: glow 1.2s var(--ease); }
-/* The replay after a solve: no hover hints, no glow until it's done; a tap skips it */
-.board.replaying { cursor: pointer; }
+/* The backwards replay after a solve: no hover hints, stones can't be clicked; a tap skips it */
 .board.replaying .stone { pointer-events: none; }
 .board.replaying .trail { animation: none; }
-.path-layer { transition: opacity .3s var(--ease); }
-.board.rewinding .path-layer { opacity: 0; }
-.stone.returning { animation: settle .34s var(--ease) backwards; }
+.stone.returning { animation: settle .3s var(--ease); }
+.ripple {
+  fill: none; stroke: var(--shu); stroke-width: .05; pointer-events: none;
+  transform-box: fill-box; transform-origin: center;
+  animation: ripple .9s cubic-bezier(.15, .6, .3, 1) forwards;
+}
+@keyframes ripple { from { transform: scale(.6); opacity: .8; } to { transform: scale(5); opacity: 0; stroke-width: .012; } }
 @keyframes settle { from { opacity: 0; transform: translateY(-.12px) scale(1.12); } }
 @keyframes glow { from { stroke-width: .14; opacity: 1; } }
 

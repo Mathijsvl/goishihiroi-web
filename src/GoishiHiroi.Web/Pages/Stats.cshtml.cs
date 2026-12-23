@@ -1,6 +1,7 @@
 using GoishiHiroi.Web.Data;
 using GoishiHiroi.Web.Game;
 using GoishiHiroi.Web.Stats;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.AspNetCore.Mvc.RazorPages;
 
 namespace GoishiHiroi.Web.Pages;
@@ -23,12 +24,15 @@ public sealed class StatsModel(IServiceProvider services, LevelCatalog catalog, 
 
         try
         {
+            // Creates or updates the tables if no events have been saved yet (normally the first save does it).
+            await db.Database.MigrateAsync(ct);
             Report = await StatsQueries.BuildAsync(db, catalog.Packs[0], DateTime.UtcNow, ct);
         }
-        catch (Exception ex)
+        catch (Exception ex) when (!ct.IsCancellationRequested)
         {
             log.LogWarning(ex, "Couldn't build the statistics.");
-            Problem = "The database couldn't be reached. The free Azure SQL tier pauses when idle and takes up to a minute to wake up: refresh in a moment.";
+            // This page is behind the password, so it's fine to show the database's own error: it says what to fix.
+            Problem = $"Couldn't read the statistics from the database: {ex.GetBaseException().Message}";
         }
     }
 }

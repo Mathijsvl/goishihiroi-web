@@ -1,0 +1,22 @@
+# Dependabot opens pull requests when dependencies have updates or security fixes.
+# Each PR runs the normal build + tests; merging it to main deploys it.
+version: 2
+updates:
+  - package-ecosystem: nuget
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+    groups:
+      # Bundle minor and patch updates into one PR a week; majors get their own PR.
+      nuget-minor-and-patch:
+        update-types: [minor, patch]
+    open-pull-requests-limit: 5
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
+    groups:
+      actions:
+        patterns: ["*"]

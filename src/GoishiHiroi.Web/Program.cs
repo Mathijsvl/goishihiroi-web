@@ -42,9 +42,23 @@ builder.Services.AddRateLimiter(o =>
         _ => new FixedWindowRateLimiterOptions { PermitLimit = 120, Window = TimeSpan.FromMinutes(1) }));
 });
 
+var hostRedirects = (builder.Configuration.GetSection("HostRedirects").Get<HostRedirect[]>() ?? [])
+    .ToDictionary(r => r.From, r => r.To, StringComparer.OrdinalIgnoreCase);
+
 var app = builder.Build();
 
 app.UseForwardedHeaders();
+
+// One main address: e.g. goishihiroi.com/anything → https://www.goishihiroi.com/anything
+app.Use(async (http, next) =>
+{
+    if (hostRedirects.TryGetValue(http.Request.Host.Host, out var target))
+    {
+        http.Response.Redirect($"https://{target}{http.Request.PathBase}{http.Request.Path}{http.Request.QueryString}", permanent: true);
+        return;
+    }
+    await next();
+});
 
 if (!isDev)
 {
@@ -120,5 +134,6 @@ static ProgressDto ToDto(PlayerProgress p, LevelCatalog levels) =>
 record ProgressDto(int Total, int Unlocked, int[] Completed);
 record LevelDto(int Id, int Size, int[][] Stones);
 record SolveRequest(int[][]? Moves);
+record HostRedirect(string From, string To);
 
 public partial class Program;

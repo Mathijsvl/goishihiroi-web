@@ -404,6 +404,8 @@ kbd {
 .level-cell.locked .cell-diff { color: var(--ink-faint); }
 
 /* Daily puzzles: a calendar, Monday to Sunday */
+.sheet-action { display: block; width: 100%; margin: -6px 0 22px; }
+.sheet-action[hidden] { display: none; }
 .level-grid.daily { grid-template-columns: repeat(7, 1fr); }
 .level-grid.daily .weekday {
   font-size: 10px;

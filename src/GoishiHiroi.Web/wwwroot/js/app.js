@@ -82,6 +82,7 @@
     progress: null,   // { packs: [{ id, name, size, total, unlocked, completed[], tutorials }] }
     daily: null,      // { today, streak, days: [{ id, date, size, label, solved }] } newest first; null if unavailable
     packId: null,     // which series is being played; "main" is the campaign, "daily" the daily puzzle
+    campaignPackId: null, // the last campaign pack played, to return to from a daily puzzle
     levelId: 0,
     tip: null,        // tutorial text for the current level
     openedAt: 0,      // when the level was opened (performance.now), for the statistics
@@ -115,6 +116,7 @@
     btnRestart: $('btnRestart'),
     btnDaily: $('btnDaily'),
     btnVerdictLevels: $('btnVerdictLevels'),
+    btnPlayToday: $('btnPlayToday'),
     levelsTitle: $('levelsTitle'),
     levelsSheet: $('levelsSheet'),
     levelsSummary: $('levelsSummary'),
@@ -346,9 +348,9 @@
 
   // ---------------------------------------------------------------- verdict
 
-  const ACTION_LABELS = { next: 'Next level', restart: 'Restart level', retry: 'Try again', 'daily-next': 'Another day' };
+  const ACTION_LABELS = { next: 'Next level', restart: 'Restart level', retry: 'Try again' };
 
-  /** action: 'next' | 'restart' | 'retry' | 'daily-next' | null — what the main button does. */
+  /** action: 'next' | 'restart' | 'retry' | 'daily-today' | 'campaign' | null — what the main button does. */
   function showVerdict({ title, text, stuck = false, action = null, label = null }) {
     el.verdictTitle.textContent = title;
     el.verdictText.textContent = text;
@@ -382,6 +384,7 @@
       state.openedAt = performance.now();
       state.busy = false;
       localStorage.setItem('gh.pack', level.pack);
+      if (!isDaily(level.pack)) state.campaignPackId = level.pack;
 
       if (isDaily(level.pack)) {
         // "Today 23  Wed · Dec", or "Daily 21  Mon · Dec" for an earlier day.
@@ -395,7 +398,7 @@
         el.levelNumber.textContent = String(level.id).padStart(2, '0');
         el.levelTotal.textContent = `/ ${pack.total}${state.progress.packs.length > 1 ? ` · ${pack.name}` : ''}`;
       }
-      el.btnVerdictLevels.textContent = isDaily(level.pack) ? 'All days' : 'All levels';
+      el.btnVerdictLevels.textContent = isDaily(level.pack) ? 'Calendar' : 'All levels';
       // Difficulty from the server: Easy, Medium, Hard, Expert or Master (tutorials have none).
       const difficulty = state.tip ? null : level.label;
       el.levelDiff.textContent = difficulty || '';
@@ -413,9 +416,10 @@
     }
   }
 
-  function openLevels(packId = state.packId) {
-    if (isDaily(packId)) return openDaily();
+  /** The levels sheet: always the campaign (never the daily calendar, that's the Daily button). */
+  function openLevels(packId = campaignPack().id) {
     const p = packById(packId) || state.progress.packs[0];
+    el.btnPlayToday.hidden = true;
     const done = new Set(p.completed);
     el.levelsTitle.textContent = 'Levels';
     el.levelsSummary.textContent = `${done.size} of ${p.total} cleared`;
@@ -465,10 +469,18 @@
     el.levelGrid.querySelector('.current button, .open button')?.focus();
   }
 
-  /** Tabs at the top of the levels sheet: every pack, plus the daily puzzle when there is one. */
+  /** The campaign pack to return to: the one being played, or the last one played. */
+  const campaignPack = () => packById(state.campaignPackId) || state.progress.packs[0];
+
+  /** Back from a daily puzzle to where the player is in the campaign: the furthest open level. */
+  function continueCampaign() {
+    const p = campaignPack();
+    loadLevel(p.id, p.unlocked);
+  }
+
+  /** Tabs at the top of the levels sheet, only when there's more than one level pack (later: bought packs). */
   function renderTabs(activeId) {
     const tabs = state.progress.packs.map((pk) => ({ id: pk.id, name: pk.name }));
-    if (hasDaily()) tabs.push({ id: 'daily', name: 'Daily' });
     el.packTabs.hidden = tabs.length < 2;
     el.packTabs.replaceChildren(...tabs.map((t) => {
       const tab = document.createElement('button');
@@ -486,8 +498,6 @@
   const isDaily = (packId = state.packId) => packId === 'daily';
   const hasDaily = () => !!state.daily && state.daily.days.length > 0;
   const todayPuzzle = () => state.daily?.days.find((d) => d.date === state.daily.today) || null;
-  /** The newest day not solved yet (today first), or null when all are done. */
-  const nextUnsolvedDay = () => state.daily?.days.find((d) => !d.solved) || null;
 
   /** 20261223 → "2026-12-23" */
   const isoFromId = (id) => { const s = String(id); return `${s.slice(0, 4)}-${s.slice(4, 6)}-${s.slice(6, 8)}`; };
@@ -500,11 +510,9 @@
     el.btnDaily.hidden = !state.daily;
   }
 
-  /** The Daily button: today's puzzle, or the calendar once today is solved or not ready yet. */
-  async function playToday() {
+  /** The Daily button: always the calendar, with "Play today's puzzle" on top while it's open. */
+  async function showDaily() {
     await refreshDaily(); // a new day may have started since the page was opened
-    const today = todayPuzzle();
-    if (today && !today.solved && !(isDaily() && state.levelId === today.id)) return loadLevel('daily', today.id);
     if (!hasDaily()) return say('Today’s puzzle is being made. Try again in a minute.');
     openDaily();
   }
@@ -512,16 +520,20 @@
   function dailyVerdict() {
     const iso = isoFromId(state.levelId);
     const isToday = iso === state.daily.today;
-    const next = nextUnsolvedDay();
+    const today = todayPuzzle();
     let text = isToday
       ? 'Today’s puzzle is done. A new one arrives at midnight.'
       : `The puzzle of ${fmt(iso, { weekday: 'long', day: 'numeric', month: 'long' })}.`;
     if (state.daily.streak > 1) text += ` ${state.daily.streak} days in a row.`;
+    // Next: today's puzzle if that's still open, otherwise back to the campaign.
+    // Other days are one tap away under "Calendar".
+    const todayOpen = today && !today.solved;
+    const p = campaignPack();
     return {
       title: 'Cleared',
       text,
-      action: next ? 'daily-next' : null,
-      label: next && next.date === state.daily.today ? 'Today’s puzzle' : null,
+      action: todayOpen ? 'daily-today' : 'campaign',
+      label: todayOpen ? 'Today’s puzzle' : `Back to ${p.unlocked <= p.tutorials ? 'tutorial' : 'level'} ${p.unlocked}`,
     };
   }
 
@@ -532,7 +544,9 @@
     const solved = d.days.filter((x) => x.solved).length;
     el.levelsTitle.textContent = 'Daily puzzle';
     el.levelsSummary.textContent = `${solved} of ${d.days.length} solved${d.streak > 1 ? ` · ${d.streak} days in a row` : ''}`;
-    renderTabs('daily');
+    el.packTabs.hidden = true;
+    const today = todayPuzzle();
+    el.btnPlayToday.hidden = !today || today.solved || (isDaily() && state.levelId === today.id);
 
     el.levelGrid.className = 'level-grid daily';
     el.levelGrid.replaceChildren();
@@ -588,7 +602,7 @@
     }
 
     if (!el.levelsSheet.open) el.levelsSheet.showModal();
-    el.levelGrid.querySelector('.current button, .today button, .open button')?.focus();
+    (el.btnPlayToday.hidden ? el.levelGrid.querySelector('.current button, .today button, .open button') : el.btnPlayToday)?.focus();
   }
 
   // ---------------------------------------------------------------- hints
@@ -604,15 +618,20 @@
 
   el.btnRestart.addEventListener('click', restartByPlayer);
   $('btnLevels').addEventListener('click', () => openLevels());
-  el.btnDaily.addEventListener('click', playToday);
-  $('btnVerdictLevels').addEventListener('click', () => openLevels());
+  el.btnDaily.addEventListener('click', showDaily);
+  el.btnVerdictLevels.addEventListener('click', () => (isDaily() ? openDaily() : openLevels()));
+  el.btnPlayToday.addEventListener('click', () => {
+    el.levelsSheet.close();
+    loadLevel('daily', todayPuzzle().id);
+  });
   $('btnRules').addEventListener('click', () => el.rulesSheet.showModal());
   el.btnNext.addEventListener('click', () => {
     const action = el.btnNext.dataset.action;
     if (action === 'next') loadLevel(state.packId, state.levelId + 1);
     else if (action === 'restart') restart();
     else if (action === 'retry') complete();
-    else if (action === 'daily-next') loadLevel('daily', nextUnsolvedDay().id);
+    else if (action === 'daily-today') loadLevel('daily', todayPuzzle().id);
+    else if (action === 'campaign') continueCampaign();
   });
 
   for (const dialog of [el.levelsSheet, el.rulesSheet]) {
@@ -631,7 +650,7 @@
     if (KEY_DIRS[k]) { e.preventDefault(); step(KEY_DIRS[k]); }
     else if (k === 'r') restartByPlayer();
     else if (k === 'l') openLevels();
-    else if (k === 't' && state.daily) playToday();
+    else if (k === 't' && state.daily) showDaily();
     else if (k === '?' || k === 'h') el.rulesSheet.showModal();
     else if (k === 'Enter' && !el.verdict.hidden && !el.btnNext.hidden && document.activeElement !== el.btnNext) el.btnNext.click();
   });

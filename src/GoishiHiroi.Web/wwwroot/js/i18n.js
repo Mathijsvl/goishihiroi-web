@@ -1,5 +1,5 @@
 /*
- * Goishi Hiroi — texts in English and Dutch.
+ * Goishi Hiroi: texts in English and Dutch.
  *
  * The language follows the browser (Dutch, otherwise English), unless the player
  * picks one in the settings ("gh.lang" in localStorage). English is also the fallback for any
@@ -23,10 +23,10 @@
       'levels.title': 'Levels', 'levels.series': 'Level series',
       'levels.summary': '{done} of {total} cleared',
       'rules.title': 'How to play',
-      'rules.sub': 'Goishi Hiroi — literally “picking up go stones”.',
+      'rules.sub': 'Goishi Hiroi means “picking up go stones”.',
       'rules.1': 'Start on <em>any</em> stone. It is picked up.',
       'rules.2': 'Move up, down, left or right to the <em>next</em> stone in that line and pick it up. You can’t jump over a stone.',
-      'rules.3': 'Go straight on or turn a corner — but never turn back the way you came.',
+      'rules.3': 'Go straight on or turn a corner, but never turn back the way you came.',
       'rules.4': 'Clear the board to finish the level.',
       'rules.keys': 'Tap a stone, or use the arrow keys once you’ve started.',
       'settings': 'Settings', 'sound': 'Sound & vibration', 'on': 'On', 'off': 'Off',
@@ -44,14 +44,14 @@
       'transfer.enter': 'Code from your other device',
       'transfer.load': 'Load',
       'transfer.loading': 'Loading…',
-      'transfer.done': ({ levels, daily }) => `Done: this device now has ${levels} ${levels === 1 ? 'level' : 'levels'} and ${daily} daily ${daily === 1 ? 'puzzle' : 'puzzles'}.`,
+      'transfer.done': ({ levels, daily }) => `Done. This device now has ${levels} ${levels === 1 ? 'level' : 'levels'} and ${daily} daily ${daily === 1 ? 'puzzle' : 'puzzles'}.`,
       'transfer.bad': 'That code doesn’t work. It may have expired or been used already.',
       'transfer.tooMany': 'Too many tries. Wait a minute and try again.',
 
       'hint.begin': 'Tap any stone to begin.',
       'hint.noTurnBack': 'You can’t turn back.',
       'hint.noStone': 'No stone that way.',
-      'hint.diagonal': 'Only straight lines — no diagonals.',
+      'hint.diagonal': 'Only straight lines, no diagonals.',
       'hint.turnBack': 'You can’t turn back the way you came.',
       'hint.jump': 'You can’t jump over a stone.',
       'stones.left': ({ n }) => `<b>${n}</b> ${n === 1 ? 'stone' : 'stones'} left`,
@@ -59,8 +59,8 @@
 
       'level': 'Level', 'tutorial': 'Tutorial', 'today': 'Today', 'daily': 'Daily',
       'calendar': 'Calendar', 'allLevels': 'All levels',
-      'title.level': 'Level {n} — Goishi Hiroi', 'title.tutorial': 'Tutorial {n} — Goishi Hiroi',
-      'title.daily': 'Daily puzzle, {date} — Goishi Hiroi',
+      'title.level': 'Level {n} · Goishi Hiroi', 'title.tutorial': 'Tutorial {n} · Goishi Hiroi',
+      'title.daily': 'Daily puzzle, {date} · Goishi Hiroi',
       'loadFailed': 'That level couldn’t be loaded.',
       'offline': 'Couldn’t reach the server. Refresh to try again.',
 
@@ -91,7 +91,7 @@
       'standing.faster': 'Faster than {p}% of the players who solved it.',
       'standing.first': 'You’re the first to solve it.',
       'standing.early': 'You’re one of the first {n} to solve it.',
-      'share': 'Share result', 'shared': 'Copied — paste it anywhere',
+      'share': 'Share result', 'shared': 'Copied. Paste it anywhere.',
       'share.head': 'Goishi Hiroi · {date}',
       'share.faster': 'faster than {p}%',
       'share.streak': ({ n }) => `🔥 ${n} days`,
@@ -114,10 +114,10 @@
       'levels.title': 'Levels', 'levels.series': 'Levelreeksen',
       'levels.summary': '{done} van {total} gehaald',
       'rules.title': 'Spelregels',
-      'rules.sub': 'Goishi Hiroi — letterlijk “go-stenen oprapen”.',
+      'rules.sub': 'Goishi Hiroi betekent “go-stenen oprapen”.',
       'rules.1': 'Begin op <em>een willekeurige</em> steen. Die wordt opgepakt.',
       'rules.2': 'Ga omhoog, omlaag, naar links of naar rechts naar de <em>eerstvolgende</em> steen op die lijn en pak hem op. Je kunt niet over een steen springen.',
-      'rules.3': 'Ga rechtdoor of sla een hoek om — maar ga nooit terug zoals je kwam.',
+      'rules.3': 'Ga rechtdoor of sla een hoek om, maar ga nooit terug zoals je kwam.',
       'rules.4': 'Maak het bord leeg om het level te halen.',
       'rules.keys': 'Tik op een steen, of gebruik de pijltjestoetsen zodra je bent begonnen.',
       'settings': 'Instellingen', 'sound': 'Geluid & trillen', 'on': 'Aan', 'off': 'Uit',
@@ -135,14 +135,14 @@
       'transfer.enter': 'Code van je andere apparaat',
       'transfer.load': 'Laden',
       'transfer.loading': 'Bezig…',
-      'transfer.done': ({ levels, daily }) => `Klaar: dit apparaat heeft nu ${levels} ${levels === 1 ? 'level' : 'levels'} en ${daily} ${daily === 1 ? 'dagpuzzel' : 'dagpuzzels'}.`,
+      'transfer.done': ({ levels, daily }) => `Klaar. Dit apparaat heeft nu ${levels} ${levels === 1 ? 'level' : 'levels'} en ${daily} ${daily === 1 ? 'dagpuzzel' : 'dagpuzzels'}.`,
       'transfer.bad': 'Die code werkt niet. Misschien is hij verlopen of al gebruikt.',
       'transfer.tooMany': 'Te veel pogingen. Wacht een minuut en probeer het opnieuw.',
 
       'hint.begin': 'Tik op een steen om te beginnen.',
       'hint.noTurnBack': 'Je kunt niet terug.',
       'hint.noStone': 'Geen steen in die richting.',
-      'hint.diagonal': 'Alleen rechte lijnen — niet schuin.',
+      'hint.diagonal': 'Alleen rechte lijnen, niet schuin.',
       'hint.turnBack': 'Je kunt niet terug zoals je kwam.',
       'hint.jump': 'Je kunt niet over een steen springen.',
       'stones.left': ({ n }) => `<b>${n}</b> ${n === 1 ? 'steen' : 'stenen'} over`,
@@ -150,8 +150,8 @@
 
       'level': 'Level', 'tutorial': 'Uitleg', 'today': 'Vandaag', 'daily': 'Dagpuzzel',
       'calendar': 'Kalender', 'allLevels': 'Alle levels',
-      'title.level': 'Level {n} — Goishi Hiroi', 'title.tutorial': 'Uitleg {n} — Goishi Hiroi',
-      'title.daily': 'Dagpuzzel, {date} — Goishi Hiroi',
+      'title.level': 'Level {n} · Goishi Hiroi', 'title.tutorial': 'Uitleg {n} · Goishi Hiroi',
+      'title.daily': 'Dagpuzzel, {date} · Goishi Hiroi',
       'loadFailed': 'Dat level kon niet worden geladen.',
       'offline': 'Kan de server niet bereiken. Ververs de pagina om het opnieuw te proberen.',
 
@@ -182,7 +182,7 @@
       'standing.faster': 'Sneller dan {p}% van de spelers die hem oplosten.',
       'standing.first': 'Jij bent de eerste die hem oplost.',
       'standing.early': 'Je bent een van de eerste {n} die hem oplossen.',
-      'share': 'Deel je resultaat', 'shared': 'Gekopieerd — plak het waar je wilt',
+      'share': 'Deel je resultaat', 'shared': 'Gekopieerd. Plak het waar je wilt.',
       'share.head': 'Goishi Hiroi · {date}',
       'share.faster': 'sneller dan {p}%',
       'share.streak': ({ n }) => `🔥 ${n} dagen`,
@@ -195,10 +195,10 @@
 
       'diff.Easy': 'Makkelijk', 'diff.Medium': 'Gemiddeld', 'diff.Hard': 'Moeilijk', 'diff.Expert': 'Expert', 'diff.Master': 'Meester', 'diff.Tutorial': 'Uitleg',
 
-      'tip.main.1': 'Tik op een steen om te beginnen — die wordt opgepakt. Tik daarna op de andere steen. Je gaat altijd in een rechte lijn.',
+      'tip.main.1': 'Tik op een steen om te beginnen, dan wordt hij opgepakt. Tik daarna op de andere steen. Je gaat altijd in een rechte lijn.',
       'tip.main.2': 'Bij een steen mag je linksaf of rechtsaf. Pak ze alle vier op.',
       'tip.main.3': 'Je kunt niet over een steen springen: langs een lijn pak je altijd de eerste steen die je tegenkomt.',
-      'tip.main.4': 'Je kunt nooit terug zoals je kwam. Kies je eerste steen goed — sommige beginpunten lopen dood.',
+      'tip.main.4': 'Je kunt nooit terug zoals je kwam. Kies je eerste steen goed, want sommige beginpunten lopen dood.',
     },
   };
 

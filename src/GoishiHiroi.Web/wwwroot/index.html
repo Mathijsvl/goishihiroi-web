@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <title>Goishi Hiroi — 碁石拾い</title>
+  <title>Goishi Hiroi · 碁石拾い</title>
   <meta name="description" content="Goishi Hiroi, the Japanese stone-picking puzzle. Pick up every stone in one unbroken path, and never turn back. 50 levels and a new puzzle every day, free in your browser.">
   <link rel="canonical" href="https://www.goishihiroi.com/">
   <!-- Proves to Google Search Console that this site is ours (see docs/search-console.md) -->
@@ -18,7 +18,7 @@
   <!-- Link previews (WhatsApp, Slack, iMessage, social media) -->
   <meta property="og:type" content="website">
   <meta property="og:site_name" content="Goishi Hiroi">
-  <meta property="og:title" content="Goishi Hiroi — 碁石拾い">
+  <meta property="og:title" content="Goishi Hiroi · 碁石拾い">
   <meta property="og:description" content="The Japanese stone-picking puzzle. Pick up every stone in one unbroken path, and never turn back. A new puzzle every day.">
   <meta property="og:url" content="https://www.goishihiroi.com/">
   <meta property="og:image" content="https://www.goishihiroi.com/og-image.png">
@@ -62,7 +62,7 @@
     <main class="stage">
       <div class="level-line">
         <span class="level-label" id="levelLabel">Level</span>
-        <span class="level-number" id="levelNumber">—</span>
+        <span class="level-number" id="levelNumber"></span>
         <span class="level-total" id="levelTotal"></span>
         <span class="level-diff" id="levelDiff" hidden></span>
         <span class="stones-left" id="stonesLeft" aria-live="polite"></span>
@@ -163,13 +163,13 @@
   <dialog class="sheet" id="rulesSheet" aria-labelledby="rulesTitle">
     <div class="sheet-head">
       <h2 id="rulesTitle" data-i18n="rules.title">How to play</h2>
-      <p class="sheet-sub" data-i18n="rules.sub">Goishi Hiroi — literally “picking up go stones”.</p>
+      <p class="sheet-sub" data-i18n="rules.sub">Goishi Hiroi means “picking up go stones”.</p>
       <button type="button" class="sheet-close" data-close aria-label="Close" data-i18n-aria="close">×</button>
     </div>
     <ol class="rules">
       <li><span class="rule-no">一</span><p data-i18n-html="rules.1">Start on <em>any</em> stone. It is picked up.</p></li>
       <li><span class="rule-no">二</span><p data-i18n-html="rules.2">Move up, down, left or right to the <em>next</em> stone in that line and pick it up. You can’t jump over a stone.</p></li>
-      <li><span class="rule-no">三</span><p data-i18n-html="rules.3">Go straight on or turn a corner — but never turn back the way you came.</p></li>
+      <li><span class="rule-no">三</span><p data-i18n-html="rules.3">Go straight on or turn a corner, but never turn back the way you came.</p></li>
       <li><span class="rule-no">四</span><p data-i18n-html="rules.4">Clear the board to finish the level.</p></li>
     </ol>
     <p class="rules-keys" data-i18n="rules.keys">Tap a stone, or use the arrow keys once you’ve started.</p>

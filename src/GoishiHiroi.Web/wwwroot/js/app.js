@@ -1,5 +1,5 @@
 /*
- * Goishi Hiroi — browser client.
+ * Goishi Hiroi: the browser client.
  *
  * The browser only draws the board and gives instant feedback.
  * The server is the authority: it hands out one unlocked level at a time,
@@ -432,8 +432,8 @@
   // Opens the player's mail app, with the puzzle they're on filled in, so a bug report says where.
   const FEEDBACK_ADDRESS = 'hello@goishihiroi.com';
   $('feedbackLink').addEventListener('click', (e) => {
-    const where = document.title.split(' — ')[0]; // "Level 12", "Daily puzzle, 23 Dec"
-    const body = `\n\n\n—\n${t('mail.playing')}: ${where}`;
+    const where = document.title.split(' · ')[0]; // "Level 12", "Daily puzzle, 23 Dec"
+    const body = `\n\n\n${t('mail.playing')}: ${where}`;
     e.currentTarget.href = `mailto:${FEEDBACK_ADDRESS}?subject=${encodeURIComponent('Goishi Hiroi feedback')}&body=${encodeURIComponent(body)}`;
   });
   el.btnInstallSettings.addEventListener('click', install);
@@ -736,7 +736,7 @@
   const ACTION_LABELS = { next: 'action.next', restart: 'action.restart', retry: 'action.retry' };
 
   /**
-   * action: 'next' | 'restart' | 'retry' | 'daily-today' | 'campaign' | null — what the main button does.
+   * action: 'next' | 'restart' | 'retry' | 'daily-today' | 'campaign' | null: what the main button does.
    * share: the text the "Share result" link shares (daily puzzles), or null.
    */
   function showVerdict({ title, text, stuck = false, action = null, label = null, stamp = null, share = null }) {

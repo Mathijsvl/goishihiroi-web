@@ -2,7 +2,7 @@
   "name": "Levels",
   "levels": [
     { // 1 · 5×5
-      "tip": "Tap a stone to start — it’s picked up. Then tap the other stone. You always move in a straight line.",
+      "tip": "Tap a stone to start, and it’s picked up. Then tap the other stone. You always move in a straight line.",
       "score": 0.00,
       "rows": [
         ".....",
@@ -35,7 +35,7 @@
       ]
     },
     { // 4 · 5×5
-      "tip": "You can never turn back the way you came. Choose your first stone carefully — some starts lead to a dead end.",
+      "tip": "You can never turn back the way you came. Choose your first stone carefully, because some starts lead to a dead end.",
       "score": 0.33,
       "rows": [
         ".....",

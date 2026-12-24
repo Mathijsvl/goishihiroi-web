@@ -463,8 +463,6 @@ kbd {
 .level-cell.locked .cell-diff { color: var(--ink-faint); }
 
 /* Daily puzzles: a calendar, Monday to Sunday */
-.sheet-action { display: block; width: 100%; margin: -6px 0 22px; }
-.sheet-action[hidden] { display: none; }
 .level-grid.daily { grid-template-columns: repeat(7, 1fr); }
 .level-grid.daily .weekday {
   font-size: 10px;
@@ -510,6 +508,104 @@ kbd {
   color: var(--ink-soft);
 }
 .level-chapter:first-child { margin-top: 0; }
+
+/* ---------- The daily page ---------- */
+
+.daily-sheet { padding: 0; overflow-x: hidden; }
+.daily-hero {
+  position: relative;
+  height: 196px;
+  overflow: hidden;
+  /* a go board's lines, faintly, behind the bowl */
+  background:
+    repeating-linear-gradient(90deg, transparent 0 47px, color-mix(in srgb, var(--rule) 60%, transparent) 47px 48px),
+    repeating-linear-gradient(180deg, transparent 0 27px, color-mix(in srgb, var(--rule) 60%, transparent) 27px 28px),
+    linear-gradient(180deg, var(--paper-deep), var(--paper));
+  background-position: center bottom;
+  border-bottom: 1px solid var(--rule);
+}
+.daily-hero h2 { position: absolute; left: 28px; top: 24px; margin: 0; }
+.daily-streak { position: absolute; left: 28px; top: 62px; margin: 0; font-size: 13px; color: var(--shu); }
+.daily-hero .sheet-close { top: 14px; right: 14px; }
+.daily-art { position: absolute; left: 50%; bottom: -2px; width: 430px; max-width: none; transform: translateX(-50%); }
+.daily-hero-month {
+  position: absolute;
+  right: 26px;
+  top: 58px;
+  writing-mode: vertical-rl;
+  font: 400 26px/1 var(--serif);
+  letter-spacing: .12em;
+  color: var(--ink);
+  opacity: .82;
+}
+.daily-hero-seal {
+  /* stamped over the month, like a hanko on a scroll */
+  position: absolute;
+  right: 8px;
+  top: 128px;
+  width: 36px;
+  height: 36px;
+  display: grid;
+  place-items: center;
+  border-radius: 4px;
+  background: var(--shu);
+  color: #f7efe2;
+  font: 400 23px/1 var(--serif);
+  transform: rotate(-7deg);
+  opacity: .92;
+  animation: stamp .45s var(--ease);
+}
+.daily-hero-seal[hidden] { display: none; }
+@keyframes stamp { from { transform: rotate(-7deg) scale(1.6); opacity: 0; } }
+
+/* The picture's colours follow the theme */
+.art-shadow { fill: var(--shadow); opacity: .28; }
+.art-wood, .art-rim { fill: url(#artWood); }
+.art-wood-side { fill: url(#artWoodSide); }
+.art-rim { stroke: var(--kaya-edge); stroke-width: .8; }
+.art-inside { fill: var(--kaya-lo); filter: brightness(.86); }
+.wood-hi { stop-color: var(--kaya-hi); }
+.wood-mid { stop-color: var(--kaya); }
+.wood-lo { stop-color: var(--kaya-edge); }
+.art-stone { fill: url(#artStone); stroke: rgba(0, 0, 0, .35); stroke-width: .5; }
+
+.daily-body { padding: 18px 28px 26px; }
+.daily-body > * { max-width: 440px; margin-left: auto; margin-right: auto; }
+.month-bar { display: flex; align-items: center; gap: 4px; margin-bottom: 16px; }
+.month-bar h3 { margin: 0 6px; min-width: 9.5em; text-align: center; font: 400 20px/1.2 var(--serif); }
+.month-step {
+  width: 34px;
+  height: 34px;
+  border: 1px solid var(--rule);
+  border-radius: 50%;
+  background: none;
+  color: var(--ink);
+  font-size: 20px;
+  line-height: 1;
+  cursor: pointer;
+}
+.month-step:hover:not(:disabled) { border-color: var(--ink); }
+.month-step:disabled { opacity: .3; cursor: default; }
+.month-step:focus-visible { outline: 2px solid var(--shu); outline-offset: 2px; }
+.month-count { margin-left: auto; display: flex; align-items: center; gap: 7px; font-size: 14px; color: var(--ink-soft); font-variant-numeric: tabular-nums; }
+.month-count::before {
+  content: "";
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 34% 30%, #5b5b58, #1a1918 58%, #0b0b0a);
+  box-shadow: 0 0 0 1px var(--ink-faint);
+}
+
+#calGrid { gap: 10px 8px; touch-action: pan-y; }
+#calGrid .weekday { margin-bottom: -2px; }
+#calGrid .level-cell button { font-size: 14px; }
+.level-cell.none button { border-color: transparent; color: var(--ink-faint); opacity: .55; cursor: default; }
+.level-cell.today:not(.done) button { font-weight: 600; }
+.level-cell.selected button { box-shadow: 0 0 0 3px var(--paper), 0 0 0 4.5px var(--shu); }
+.cal-info { min-height: 1.4em; margin: 18px auto 12px; text-align: center; font-size: 13px; color: var(--ink-soft); }
+.cal-play { display: block; width: 100%; }
+.cal-play[hidden] { display: none; }
 
 /* Rules */
 .rules { list-style: none; margin: 0 0 18px; padding: 0; }
@@ -599,6 +695,12 @@ kbd {
   .level-number { font-size: 32px; }
   .ctl kbd { display: none; }
   .sheet { padding: 22px 20px 24px; }
+  /* On a phone the daily page fills the screen */
+  .daily-sheet { padding: 0; width: 100vw; max-width: 100vw; height: 100dvh; max-height: 100dvh; margin: 0; border-radius: 0; }
+  .daily-hero h2, .daily-streak { left: 20px; }
+  .daily-body { padding: 16px 20px 24px; }
+  .month-bar h3 { min-width: 0; flex: 1; text-align: left; }
+  .month-bar { flex-wrap: wrap; }
   .level-grid { grid-template-columns: repeat(6, 1fr); }
 }
 

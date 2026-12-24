@@ -1,5 +1,5 @@
 /*
- * Goishi Hiroi — browser client.
+ * Goishi Hiroi: the browser client.
  *
  * The browser only draws the board and gives instant feedback.
  * The server is the authority: it hands out one unlocked level at a time,
@@ -126,7 +126,6 @@
     btnRestart: $('btnRestart'),
     btnDaily: $('btnDaily'),
     btnVerdictLevels: $('btnVerdictLevels'),
-    btnPlayToday: $('btnPlayToday'),
     boardKanji: $('boardKanji'),
     levelsTitle: $('levelsTitle'),
     levelsSheet: $('levelsSheet'),
@@ -433,8 +432,8 @@
   // Opens the player's mail app, with the puzzle they're on filled in, so a bug report says where.
   const FEEDBACK_ADDRESS = 'hello@goishihiroi.com';
   $('feedbackLink').addEventListener('click', (e) => {
-    const where = document.title.split(' — ')[0]; // "Level 12", "Daily puzzle, 23 Dec"
-    const body = `\n\n\n—\n${t('mail.playing')}: ${where}`;
+    const where = document.title.split(' · ')[0]; // "Level 12", "Daily puzzle, 23 Dec"
+    const body = `\n\n\n${t('mail.playing')}: ${where}`;
     e.currentTarget.href = `mailto:${FEEDBACK_ADDRESS}?subject=${encodeURIComponent('Goishi Hiroi feedback')}&body=${encodeURIComponent(body)}`;
   });
   el.btnInstallSettings.addEventListener('click', install);
@@ -737,7 +736,7 @@
   const ACTION_LABELS = { next: 'action.next', restart: 'action.restart', retry: 'action.retry' };
 
   /**
-   * action: 'next' | 'restart' | 'retry' | 'daily-today' | 'campaign' | null — what the main button does.
+   * action: 'next' | 'restart' | 'retry' | 'daily-today' | 'campaign' | null: what the main button does.
    * share: the text the "Share result" link shares (daily puzzles), or null.
    */
   function showVerdict({ title, text, stuck = false, action = null, label = null, stamp = null, share = null }) {
@@ -824,7 +823,6 @@
   /** The levels sheet: always the campaign (never the daily calendar, that's the Daily button). */
   function openLevels(packId = campaignPack().id) {
     const p = packById(packId) || state.progress.packs[0];
-    el.btnPlayToday.hidden = true;
     const done = new Set(p.completed);
     el.levelsTitle.textContent = t('levels.title');
     el.levelsSummary.textContent = t('levels.summary', { done: done.size, total: p.total });
@@ -988,84 +986,209 @@
     } catch { /* no clipboard (very old browser or blocked): nothing to do */ }
   }
 
-  /** The calendar of daily puzzles: newest month first, weeks from Monday to Sunday. */
+  /**
+   * The daily page: one month at a time, every day of it, weeks from Monday to Sunday. Tap a
+   * day to pick it, then Play. Above it the stone bowl, whose upturned lid holds a stone for
+   * every puzzle solved that month.
+   */
+  const cal = {
+    sheet: $('dailySheet'),
+    grid: $('calGrid'),
+    month: '',     // "2026-12"
+    selected: '',  // "2026-12-24"
+  };
+
+  const JP_MONTHS = ['一月', '二月', '三月', '四月', '五月', '六月', '七月', '八月', '九月', '十月', '十一月', '十二月'];
+  const monthOf = (iso) => iso.slice(0, 7);
+  const addMonths = (month, n) => {
+    const d = new Date(`${month}-01T00:00:00Z`);
+    d.setUTCMonth(d.getUTCMonth() + n);
+    return d.toISOString().slice(0, 7);
+  };
+  const daysIn = (month) => { const d = new Date(`${month}-01T00:00:00Z`); d.setUTCMonth(d.getUTCMonth() + 1, 0); return d.getUTCDate(); };
+
+  /** The months there are puzzles for: from the oldest to the newest (today's, or later in dev mode). */
+  function calMonths() {
+    const days = state.daily.days; // newest first
+    return { first: monthOf(days[days.length - 1].date), last: monthOf(days[0].date > state.daily.today ? days[0].date : state.daily.today) };
+  }
+
   function openDaily() {
-    if (!hasDaily()) return openLevels(state.progress.packs[0].id);
+    if (!hasDaily()) return openLevels();
     const d = state.daily;
-    const solved = d.days.filter((x) => x.solved).length;
-    el.levelsTitle.textContent = t('daily.title');
-    el.levelsSummary.textContent = t('daily.summary', { solved, total: d.days.length }) + (d.streak > 1 ? ` · ${t('daily.streakShort', { n: d.streak })}` : '');
-    el.packTabs.hidden = true;
-    const today = todayPuzzle();
-    el.btnPlayToday.hidden = !today || today.solved || (isDaily() && state.levelId === today.id);
-    el.btnPlayToday.textContent = today?.special ? t('daily.playSpecial', { name: i18n.special(today.special).name }) : t('daily.play');
+    // Start on the puzzle being played, otherwise today.
+    const current = isDaily() && dayById(state.levelId);
+    cal.selected = current ? current.date : (todayPuzzle()?.date || d.days[0].date);
+    cal.month = monthOf(cal.selected);
+    $('dailyStreak').textContent = d.streak > 1 ? t('daily.streakShort', { n: d.streak }) : '';
+    renderMonth();
+    if (!cal.sheet.open) cal.sheet.showModal();
+    $('btnPlayDay').focus();
+  }
 
-    el.levelGrid.className = 'level-grid daily';
-    el.levelGrid.replaceChildren();
+  function renderMonth() {
+    const d = state.daily;
     const byDate = new Map(d.days.map((x) => [x.date, x]));
-    const months = [...new Set(d.days.map((x) => x.date.slice(0, 7)))]; // newest first
+    const month = cal.month;
+    const { first, last } = calMonths();
 
-    for (const month of months) {
-      const h = document.createElement('li');
-      h.className = 'level-chapter';
-      h.textContent = fmt(`${month}-01`, { month: 'long', year: 'numeric' });
-      h.setAttribute('aria-hidden', 'true');
-      el.levelGrid.appendChild(h);
-      // Monday to Sunday, one letter each in the player's language (5 Jan 2026 was a Monday).
-      for (let i = 0; i < 7; i++) {
-        const letter = fmt(addDays('2026-01-05', i), { weekday: 'narrow' });
-        const w = document.createElement('li');
-        w.className = 'weekday';
-        w.textContent = letter;
-        w.setAttribute('aria-hidden', 'true');
-        el.levelGrid.appendChild(w);
-      }
+    $('monthTitle').textContent = fmt(`${month}-01`, { month: 'long', year: 'numeric' });
+    $('btnMonthPrev').disabled = month <= first;
+    $('btnMonthNext').disabled = month >= last;
 
-      // From the first to the last puzzle of the month, with blanks so each day sits under its weekday.
-      const inMonth = d.days.filter((x) => x.date.startsWith(month));
-      const first = inMonth[inMonth.length - 1].date;
-      const last = inMonth[0].date;
-      const mondayOffset = (new Date(`${first}T00:00:00Z`).getUTCDay() + 6) % 7;
-      for (let i = 0; i < mondayOffset; i++) el.levelGrid.appendChild(document.createElement('li'));
+    const inMonth = d.days.filter((x) => x.date.startsWith(month));
+    const solved = inMonth.filter((x) => x.solved).length;
+    $('monthCount').textContent = `${solved} / ${inMonth.length}`;
+    $('monthCount').setAttribute('aria-label', t('cal.count', { solved, total: inMonth.length }));
+    renderArt(month, solved, inMonth.length);
 
-      for (let iso = first; iso <= last; iso = addDays(iso, 1)) {
-        const day = byDate.get(iso);
-        const special = i18n.special(day?.special);
-        const li = document.createElement('li');
-        if (day) {
-          const isCurrent = isDaily() && state.levelId === day.id;
-          li.className = `level-cell ${day.solved ? 'done' : 'open'}${iso === d.today ? ' today' : ''}${isCurrent ? ' current' : ''}`;
-          const b = document.createElement('button');
-          b.type = 'button';
-          b.textContent = Number(iso.slice(8));
-          b.setAttribute('aria-label', `${iso === d.today ? t('aria.today') : ''}${fmt(iso, { weekday: 'long', day: 'numeric', month: 'long' })}${special ? `, ${special.name}` : ''}, ${t('aria.size', { n: day.size })}${day.label ? `, ${t(`diff.${day.label}`)}` : ''}${day.solved ? t('aria.solved') : ''}`);
-          if (special) b.title = special.name;
-          b.addEventListener('click', () => {
-            el.levelsSheet.close();
-            loadLevel('daily', day.id);
-          });
-          li.appendChild(b);
-          if (day.special) {
-            const mark = document.createElement('span');
-            mark.className = 'cell-mark';
-            mark.textContent = day.special.kanji;
-            mark.setAttribute('aria-hidden', 'true');
-            li.appendChild(mark);
-          }
-          if (day.label) {
-            const diff = document.createElement('span');
-            diff.className = 'cell-diff';
-            diff.textContent = iso === d.today ? t('today') : t(`diff.${day.label}`);
-            diff.setAttribute('aria-hidden', 'true');
-            li.appendChild(diff);
-          }
-        }
-        el.levelGrid.appendChild(li);
-      }
+    const grid = cal.grid;
+    grid.replaceChildren();
+    // Monday to Sunday, one letter each in the player's language (5 Jan 2026 was a Monday).
+    for (let i = 0; i < 7; i++) {
+      const w = document.createElement('li');
+      w.className = 'weekday';
+      w.textContent = fmt(addDays('2026-01-05', i), { weekday: 'narrow' });
+      w.setAttribute('aria-hidden', 'true');
+      grid.appendChild(w);
     }
+    const firstDay = `${month}-01`;
+    const mondayOffset = (new Date(`${firstDay}T00:00:00Z`).getUTCDay() + 6) % 7;
+    for (let i = 0; i < mondayOffset; i++) grid.appendChild(document.createElement('li'));
 
-    if (!el.levelsSheet.open) el.levelsSheet.showModal();
-    (el.btnPlayToday.hidden ? el.levelGrid.querySelector('.current button, .today button, .open button') : el.btnPlayToday)?.focus();
+    for (let n = 1; n <= daysIn(month); n++) {
+      const iso = `${month}-${String(n).padStart(2, '0')}`;
+      const day = byDate.get(iso);
+      const li = document.createElement('li');
+      li.dataset.date = iso;
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.textContent = n;
+      li.className = `level-cell ${day ? (day.solved ? 'done' : 'open') : 'none'}${iso === d.today ? ' today' : ''}${iso === cal.selected ? ' selected' : ''}`;
+      if (day) {
+        const special = i18n.special(day.special);
+        b.setAttribute('aria-label', `${iso === d.today ? t('aria.today') : ''}${fmt(iso, { weekday: 'long', day: 'numeric', month: 'long' })}${special ? `, ${special.name}` : ''}${day.solved ? t('aria.solved') : ''}`);
+        b.setAttribute('aria-pressed', String(iso === cal.selected));
+        if (special) b.title = special.name;
+        // Tap to pick; tapping the picked day again plays it.
+        b.addEventListener('click', () => (iso === cal.selected ? playSelected() : select(iso)));
+        if (day.special) {
+          const mark = document.createElement('span');
+          mark.className = 'cell-mark';
+          mark.textContent = day.special.kanji;
+          mark.setAttribute('aria-hidden', 'true');
+          li.appendChild(mark);
+        }
+      } else {
+        b.disabled = true; // before the first puzzle, or still to come
+      }
+      li.prepend(b);
+      grid.appendChild(li);
+    }
+    renderSelection();
+  }
+
+  function select(iso) {
+    cal.selected = iso;
+    for (const li of cal.grid.querySelectorAll('.level-cell')) {
+      const on = li.dataset.date === iso;
+      li.classList.toggle('selected', on);
+      if (!li.classList.contains('none')) li.firstChild.setAttribute('aria-pressed', String(on));
+    }
+    renderSelection();
+  }
+
+  /** The line under the calendar and the Play button, for the picked day. */
+  function renderSelection() {
+    const day = monthOf(cal.selected) === cal.month ? state.daily.days.find((x) => x.date === cal.selected) : null;
+    const play = $('btnPlayDay');
+    play.hidden = !day;
+    if (!day) { $('calInfo').textContent = ''; return; }
+    const special = i18n.special(day.special);
+    const parts = [fmt(day.date, { weekday: 'long', day: 'numeric', month: 'long' })];
+    if (special) parts.push(special.name);
+    parts.push(t('aria.size', { n: day.size }));
+    if (day.label) parts.push(t(`diff.${day.label}`));
+    if (day.solved) parts.push(`✓ ${t('cal.solved')}`);
+    $('calInfo').textContent = parts.join(' · ');
+    play.textContent = day.solved ? t('cal.again') : day.date === state.daily.today ? t('cal.today') : t('cal.play');
+  }
+
+  function playSelected() {
+    const day = state.daily.days.find((x) => x.date === cal.selected);
+    if (!day) return;
+    cal.sheet.close();
+    loadLevel('daily', day.id);
+  }
+
+  function stepMonth(n) {
+    const { first, last } = calMonths();
+    const month = addMonths(cal.month, n);
+    if (month < first || month > last) return;
+    cal.month = month;
+    // Keep a day picked: today in this month, otherwise its newest puzzle.
+    const inMonth = state.daily.days.filter((x) => x.date.startsWith(month));
+    if (monthOf(cal.selected) !== month) cal.selected = inMonth.find((x) => x.date === state.daily.today)?.date || inMonth[0]?.date || '';
+    renderMonth();
+  }
+
+  /**
+   * The picture: the month in kanji, and a stone in the lid for every puzzle solved. A red seal
+   * (満, "full") once every puzzle of the month is solved.
+   */
+  const LID_SLOTS = (() => {
+    // Places for 31 stones in the lid, filled from the middle outwards, in two layers.
+    const slots = [];
+    for (const [layer, dy] of [[0, 0], [1, -5]]) {
+      const layerSlots = [];
+      for (let row = -1; row <= 1; row++) {
+        for (let col = -3; col <= 3; col++) {
+          const x = 236 + col * 19 + (row % 2 ? 9.5 : 0) + layer * 9.5;
+          const y = 112 + row * 7.5 + dy;
+          if (((x - 236) / 66) ** 2 + ((y - 112 - dy) / 11) ** 2 <= 1) layerSlots.push({ x, y, d: Math.hypot(x - 236, (y - 112 - dy) * 2.5) });
+        }
+      }
+      slots.push(...layerSlots.sort((a, b) => a.d - b.d));
+    }
+    return slots;
+  })();
+
+  function renderArt(month, solved, total) {
+    $('heroMonth').textContent = JP_MONTHS[Number(month.slice(5)) - 1];
+    // A month is full once it's over (or at its last day) and every puzzle in it is solved.
+    const over = month < monthOf(state.daily.today) || total === daysIn(month);
+    $('heroSeal').hidden = !(total > 0 && solved === total && over);
+    const g = $('artStones');
+    g.replaceChildren();
+    const svg = 'http://www.w3.org/2000/svg';
+    const stones = LID_SLOTS.slice(0, Math.min(solved, LID_SLOTS.length)).sort((a, b) => a.y - b.y);
+    stones.forEach((p, i) => {
+      const e = document.createElementNS(svg, 'ellipse');
+      // A little unevenness, the same every time for the same stone.
+      const jx = Math.sin(i * 12.9898) * 1.6, jy = Math.cos(i * 78.233) * .8;
+      e.setAttribute('cx', (p.x + jx).toFixed(1));
+      e.setAttribute('cy', (p.y + jy).toFixed(1));
+      e.setAttribute('rx', '9.5');
+      e.setAttribute('ry', '5.6');
+      e.setAttribute('class', 'art-stone');
+      g.appendChild(e);
+    });
+  }
+
+  $('btnMonthPrev').addEventListener('click', () => stepMonth(-1));
+  $('btnMonthNext').addEventListener('click', () => stepMonth(1));
+  $('btnPlayDay').addEventListener('click', playSelected);
+  // Swipe the calendar sideways on a phone to change month.
+  {
+    let x0 = null, y0 = 0;
+    cal.grid.addEventListener('pointerdown', (e) => { if (e.pointerType !== 'mouse') { x0 = e.clientX; y0 = e.clientY; } });
+    cal.grid.addEventListener('pointerup', (e) => {
+      if (x0 === null) return;
+      const dx = e.clientX - x0, dy = e.clientY - y0;
+      x0 = null;
+      if (Math.abs(dx) > 50 && Math.abs(dx) > 2 * Math.abs(dy)) stepMonth(dx < 0 ? 1 : -1);
+    });
+    cal.grid.addEventListener('pointercancel', () => (x0 = null));
   }
 
   // ---------------------------------------------------------------- hints
@@ -1085,10 +1208,6 @@
   $('btnLevels').addEventListener('click', () => openLevels());
   el.btnDaily.addEventListener('click', showDaily);
   el.btnVerdictLevels.addEventListener('click', () => (isDaily() ? openDaily() : openLevels()));
-  el.btnPlayToday.addEventListener('click', () => {
-    el.levelsSheet.close();
-    loadLevel('daily', todayPuzzle().id);
-  });
   $('btnRules').addEventListener('click', () => el.rulesSheet.showModal());
   el.btnNext.addEventListener('click', () => {
     const action = el.btnNext.dataset.action;
@@ -1099,7 +1218,7 @@
     else if (action === 'campaign') continueCampaign();
   });
 
-  for (const dialog of [el.levelsSheet, el.rulesSheet]) {
+  for (const dialog of [el.levelsSheet, el.rulesSheet, cal.sheet]) {
     dialog.addEventListener('click', (e) => {
       if (e.target === dialog || e.target.closest('[data-close]')) dialog.close();
     });

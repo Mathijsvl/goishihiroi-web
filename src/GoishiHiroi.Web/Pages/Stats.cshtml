@@ -138,6 +138,22 @@
       </section>
     }
   }
+
+  <section class="dev" aria-labelledby="devTitle">
+    <h2 id="devTitle">Dev mode</h2>
+    @if (Model.DevMessage is not null)
+    {
+      <p class="dev-message">@Model.DevMessage</p>
+    }
+    <p>Turn it on in each browser you test with (open this page there): every level is open,
+       the daily puzzles made ahead can be played, and nothing you do is counted in these statistics.
+       Turning it on also removes this browser's earlier plays from them.</p>
+    <form method="post" action="/stats?handler=@(Model.DevOn ? "DevOff" : "DevOn")">
+      @Html.AntiForgeryToken()
+      <button type="submit">@(Model.DevOn ? "Turn off dev mode in this browser" : "Turn on dev mode in this browser")</button>
+      <span class="dev-state">@(Model.DevOn ? "On in this browser" : "Off in this browser")</span>
+    </form>
+  </section>
 </main>
 </body>
 </html>

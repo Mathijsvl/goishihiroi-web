@@ -129,6 +129,7 @@
     btnInstall: $('btnInstall'),
     btnInstallSettings: $('btnInstallSettings'),
     installSteps: $('installSteps'),
+    devBadge: $('devBadge'),
   };
 
   const SVG = 'http://www.w3.org/2000/svg';
@@ -745,7 +746,7 @@
   /** Back from a daily puzzle to where the player is in the campaign: the furthest open level. */
   function continueCampaign() {
     const p = campaignPack();
-    loadLevel(p.id, p.unlocked);
+    loadLevel(p.id, p.next);
   }
 
   /** Tabs at the top of the levels sheet, only when there's more than one level pack (later: bought packs). */
@@ -806,7 +807,7 @@
       stamp: special?.kanji,
       text,
       action: todayOpen ? 'daily-today' : 'campaign',
-      label: todayOpen ? 'Today’s puzzle' : `Back to ${p.unlocked <= p.tutorials ? 'tutorial' : 'level'} ${p.unlocked}`,
+      label: todayOpen ? 'Today’s puzzle' : `Back to ${p.next <= p.tutorials ? 'tutorial' : 'level'} ${p.next}`,
     };
   }
 
@@ -950,6 +951,7 @@
     try {
       // The daily puzzle is optional: if it can't be loaded, the campaign still works.
       [state.progress, state.daily] = await Promise.all([api.progress(), api.daily().catch(() => null)]);
+      el.devBadge.hidden = !state.progress.dev; // dev mode, turned on from /stats
     } catch {
       say('Couldn’t reach the server. Refresh to try again.');
       return;
@@ -962,6 +964,6 @@
     const today = todayPuzzle();
     if (isDaily(localStorage.getItem('gh.pack')) && today && !today.solved) return loadLevel('daily', today.id);
     const pack = packById(localStorage.getItem('gh.pack')) || state.progress.packs[0];
-    await loadLevel(pack.id, pack.unlocked);
+    await loadLevel(pack.id, pack.next);
   })();
 })();

@@ -545,6 +545,14 @@ kbd {
 .link-btn[hidden], .install-steps[hidden] { display: none; }
 .install-steps { margin: 8px 0 0; padding-left: 18px; font-size: 13px; color: var(--ink-soft); }
 
+/* Dev mode mark (see /stats) */
+.dev-badge {
+  margin: 12px auto 0; width: max-content; padding: 2px 8px;
+  border: 1px solid var(--shu); border-radius: 3px; color: var(--shu);
+  font: 600 10px/1.4 var(--sans); letter-spacing: .2em;
+}
+.dev-badge[hidden] { display: none; }
+
 /* "Install app" under the controls, only when the browser can install it */
 .install-line { margin: 14px 0 0; text-align: center; }
 .install-line[hidden] { display: none; }

@@ -27,7 +27,21 @@ public sealed class QueuedPlayEvents : IPlayEvents
     private readonly Channel<PlayEvent> _queue = Channel.CreateBounded<PlayEvent>(
         new BoundedChannelOptions(200_000) { FullMode = BoundedChannelFullMode.DropOldest, SingleReader = true });
 
-    public ChannelReader<PlayEvent> Reader => _queue.Reader;
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<Guid, bool> _forgotten = new();
+
+    /// <summary>
+    /// Drops this player's events that are still waiting to be saved (used when the owner turns
+    /// on dev mode: their earlier plays leave the statistics).
+    /// </summary>
+    public void Forget(Guid playerId) => _forgotten[playerId] = true;
+
+    /// <summary>The next event to save, skipping forgotten players.</summary>
+    public bool TryTake(out PlayEvent e)
+    {
+        while (_queue.Reader.TryRead(out e!))
+            if (!_forgotten.ContainsKey(e.PlayerId)) return true;
+        return false;
+    }
 
     /// <summary>Puts an event back after a failed save.</summary>
     public void Requeue(PlayEvent e) => _queue.Writer.TryWrite(e);
@@ -97,7 +111,7 @@ public sealed class PlayEventWriter(
     private void WritePendingFile()
     {
         var pending = new List<PlayEvent>();
-        while (queue.Reader.TryRead(out var e)) pending.Add(e);
+        while (queue.TryTake(out var e)) pending.Add(e);
         if (pending.Count == 0) return;
 
         try
@@ -132,7 +146,7 @@ public sealed class PlayEventWriter(
     private async Task SaveQueuedAsync(CancellationToken ct)
     {
         var batch = new List<PlayEvent>();
-        while (queue.Reader.TryRead(out var e)) batch.Add(e);
+        while (queue.TryTake(out var e)) batch.Add(e);
         if (batch.Count == 0) return; // nothing happened: let the database sleep
 
         try

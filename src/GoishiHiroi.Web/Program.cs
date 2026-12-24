@@ -29,6 +29,7 @@ if (Environment.GetEnvironmentVariable("WEBSITE_INSTANCE_ID") is not null && azu
     dataProtection.PersistKeysToFileSystem(new DirectoryInfo(Path.Combine(azureHome, "ASP.NET", "DataProtection-Keys")));
 
 builder.Services.AddSingleton<IProgressStore, CookieProgressStore>();
+builder.Services.AddSingleton<ProgressTransfer>();
 
 // Play statistics go to the database in connection string "Game" (Azure SQL; LocalDB when
 // developing). Without one the site works exactly the same, just without statistics.
@@ -79,6 +80,10 @@ builder.Services.AddRateLimiter(o =>
         http.Connection.RemoteIpAddress?.ToString() ?? "unknown",
         _ => new FixedWindowRateLimiterOptions { PermitLimit = 120, Window = TimeSpan.FromMinutes(1) }));
     // Few tries per minute on the password-protected stats page, against password guessing.
+    // Entering a transfer code: a few tries per minute, so codes can't be guessed.
+    o.AddPolicy("transfer", http => RateLimitPartition.GetFixedWindowLimiter(
+        http.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+        _ => new FixedWindowRateLimiterOptions { PermitLimit = 10, Window = TimeSpan.FromMinutes(1) }));
     o.AddPolicy("stats", http => RateLimitPartition.GetFixedWindowLimiter(
         http.Connection.RemoteIpAddress?.ToString() ?? "unknown",
         _ => new FixedWindowRateLimiterOptions { PermitLimit = 20, Window = TimeSpan.FromMinutes(1) }));
@@ -180,6 +185,8 @@ var api = app.MapGroup("/api").RequireRateLimiting("api");
 // POST /api/packs/{pack}/levels/{id}/solve    → checks the moves; on success records progress
 // POST /api/packs/{pack}/levels/{id}/attempt  → a failed attempt (stuck or restarted), for the statistics
 // GET  /api/daily                             → the daily puzzles up to today, with the player's solved days
+// POST /api/transfer                          → a code to move this browser's progress to another device
+// POST /api/transfer/redeem                   → merges the progress behind a code into this browser's
 //
 // The daily puzzles use the same level endpoints with pack "daily" and the date as level
 // number: /api/packs/daily/levels/20261223. Every day up to today is open; later days don't exist yet.
@@ -245,6 +252,25 @@ api.MapPost("/packs/{packId}/levels/{id:int}/attempt", (string packId, int id, A
     events.Record(progress.PlayerId, kind.Value, pack, id, Math.Clamp(body.Moves, 0, 256), ClampElapsed(body.ElapsedMs));
     return Results.NoContent();
 });
+
+api.MapPost("/transfer", (HttpContext http, IProgressStore store, ProgressTransfer transfer) =>
+{
+    var progress = store.Load(http);
+    var code = transfer.Create(progress);
+    return Results.Ok(new TransferCodeDto(code, (int)ProgressTransfer.Lifetime.TotalSeconds));
+});
+
+app.MapPost("/api/transfer/redeem", (RedeemRequest body, HttpContext http, IProgressStore store, ProgressTransfer transfer, LevelCatalog catalog, DevMode dev) =>
+{
+    if (transfer.Redeem(body.Code) is not { } moved)
+        return Results.NotFound(new { error = "That code doesn't work. It may have expired (10 minutes) or been used already." });
+
+    var here = store.Load(http);
+    var merged = PlayerProgress.Merge(moved, here);
+    store.Save(http, merged);
+    var levels = merged.ByPack.Values.Sum(s => s.Count);
+    return Results.Ok(new RedeemedDto(levels, merged.DailySolved.Count, ToDto(merged, catalog, dev.IsOn(http))));
+}).RequireRateLimiting("transfer");
 
 app.Run();
 
@@ -324,5 +350,9 @@ record LevelDto(string Pack, int Id, int Size, int[][] Stones, string? Tip, stri
 record SolveRequest(int[][]? Moves, int? ElapsedMs = null);
 record AttemptRequest(string? Outcome, int Moves, int? ElapsedMs);
 record HostRedirect(string From, string To);
+record TransferCodeDto(string Code, int ExpiresInSeconds);
+record RedeemRequest(string? Code);
+// Levels and Daily: what this browser has now, after merging. Progress: as GET /progress.
+record RedeemedDto(int Levels, int Daily, ProgressDto Progress);
 
 public partial class Program;

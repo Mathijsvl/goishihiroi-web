@@ -35,6 +35,8 @@
     progress: () => api.get('/api/progress'),
     daily: () => api.get('/api/daily'),
     level: (pack, id) => api.get(`/api/packs/${encodeURIComponent(pack)}/levels/${id}`),
+    transfer: () => api.post('/api/transfer', {}),
+    redeem: (code) => api.post('/api/transfer/redeem', { code }),
     solve: (pack, id, moves, elapsedMs) =>
       api.post(`/api/packs/${encodeURIComponent(pack)}/levels/${id}/solve`, { moves, elapsedMs }),
 
@@ -436,6 +438,96 @@
     e.currentTarget.href = `mailto:${FEEDBACK_ADDRESS}?subject=${encodeURIComponent('Goishi Hiroi feedback')}&body=${encodeURIComponent(body)}`;
   });
   el.btnInstallSettings.addEventListener('click', install);
+
+  // ---------------------------------------------------------------- moving progress
+
+  // To another device with a short code (see Progress/ProgressTransfer.cs). The old device
+  // shows a code; the new one enters it and gets both devices' progress together.
+  const transferEl = {
+    send: $('transferSend'),
+    receive: $('transferReceive'),
+    code: $('transferCode'),
+    input: $('transferInput'),
+    result: $('transferResult'),
+    link: $('btnTransferLink'),
+  };
+  let transferLink = '';
+
+  /** "K7M4QX" → "K7M-4QX", easier to read out and type. */
+  const showCode = (code) => `${code.slice(0, 3)}-${code.slice(3)}`;
+
+  async function sendProgress() {
+    transferEl.receive.hidden = true;
+    transferEl.send.hidden = false;
+    transferEl.code.textContent = '…';
+    try {
+      const { code } = await api.transfer();
+      transferEl.code.textContent = showCode(code);
+      transferLink = `${location.origin}/#code=${code}`;
+      transferEl.link.textContent = t('transfer.link');
+    } catch {
+      transferEl.code.textContent = '';
+      transferEl.send.hidden = true;
+      say(t('offline'));
+    }
+  }
+
+  /** The link: the phone's share menu (WhatsApp, mail…), otherwise copied. */
+  async function sendLink() {
+    if (!transferLink) return;
+    if (navigator.share && matchMedia('(pointer: coarse)').matches) {
+      try { await navigator.share({ text: t('transfer.linkText'), url: transferLink }); return; } catch (e) { if (e?.name === 'AbortError') return; }
+    }
+    try {
+      await navigator.clipboard.writeText(transferLink);
+      transferEl.link.textContent = t('transfer.linkCopied');
+    } catch { /* no clipboard */ }
+  }
+
+  function openReceive(code = '') {
+    transferEl.send.hidden = true;
+    transferEl.receive.hidden = false;
+    transferEl.result.textContent = '';
+    transferEl.input.value = code ? showCode(code) : '';
+    if (!el.rulesSheet.open) el.rulesSheet.showModal();
+    transferEl.receive.scrollIntoView({ block: 'nearest' });
+    // From a link the code is filled in, but loading waits for a tap: nothing merges by accident.
+    (code ? transferEl.receive.querySelector('button[type=submit]') : transferEl.input).focus();
+  }
+
+  async function receiveProgress(e) {
+    e.preventDefault();
+    const code = transferEl.input.value;
+    if (!code.trim()) return transferEl.input.focus();
+    transferEl.result.textContent = t('transfer.loading');
+    try {
+      const r = await api.redeem(code);
+      state.progress = r.progress;
+      transferEl.result.textContent = t('transfer.done', { levels: r.levels, daily: r.daily });
+      transferEl.input.value = '';
+      await refreshDaily();
+      if (!isDaily()) continueCampaign(); // pick up where the other device was
+    } catch (err) {
+      transferEl.result.textContent = err.message === '404' ? t('transfer.bad') : err.message === '429' ? t('transfer.tooMany') : t('offline');
+    }
+  }
+
+  /** Opened from a "move progress" link (…/#code=K7M4QX): offer to load it. */
+  function openLinkedCode() {
+    const linked = location.hash.match(/^#code=([A-Za-z0-9]{6})$/)?.[1];
+    if (!linked) return;
+    history.replaceState(null, '', location.pathname + location.search);
+    openReceive(linked.toUpperCase());
+  }
+
+  $('btnTransferSend').addEventListener('click', sendProgress);
+  $('btnTransferReceive').addEventListener('click', () => openReceive());
+  transferEl.link.addEventListener('click', sendLink);
+  transferEl.receive.addEventListener('submit', receiveProgress);
+  el.rulesSheet.addEventListener('close', () => {
+    transferEl.send.hidden = true;
+    transferEl.receive.hidden = true;
+  });
 
   // ---------------------------------------------------------------- playing
 
@@ -1052,8 +1144,10 @@
     // and it's still open, otherwise the campaign at the furthest unlocked level.
     // New players start at tutorial 1, which explains the rules on the board itself.
     const today = todayPuzzle();
-    if (isDaily(localStorage.getItem('gh.pack')) && today && !today.solved) return loadLevel('daily', today.id);
     const pack = packById(localStorage.getItem('gh.pack')) || state.progress.packs[0];
-    await loadLevel(pack.id, pack.next);
+    if (isDaily(localStorage.getItem('gh.pack')) && today && !today.solved) await loadLevel('daily', today.id);
+    else await loadLevel(pack.id, pack.next);
+    openLinkedCode();
+    window.addEventListener('hashchange', openLinkedCode); // a link opened in a tab that's already here
   })();
 })();

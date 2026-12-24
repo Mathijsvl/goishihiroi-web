@@ -555,6 +555,26 @@ kbd {
 }
 .dev-badge[hidden] { display: none; }
 
+/* Moving progress to another device, in the settings */
+.transfer { margin: 12px 0 4px; }
+.transfer-panel { margin-top: 10px; padding: 12px 14px; border: 1px solid var(--rule); border-radius: 6px; font-size: 13px; color: var(--ink-soft); }
+.transfer-panel[hidden] { display: none; }
+.transfer-panel p { margin: 0; }
+.transfer-code { margin: 8px 0 !important; font: 600 26px/1.2 ui-monospace, "Cascadia Mono", Consolas, monospace; letter-spacing: .12em; color: var(--ink); }
+.transfer-note { display: flex; flex-wrap: wrap; gap: 4px 14px; }
+.transfer-panel label { display: block; margin-bottom: 8px; }
+.transfer-row { display: flex; gap: 8px; }
+.transfer-row input {
+  flex: 1; min-width: 0; padding: 8px 12px; border: 1px solid var(--rule); border-radius: 999px;
+  background: var(--paper); color: var(--ink);
+  font: 600 16px/1.2 ui-monospace, "Cascadia Mono", Consolas, monospace; letter-spacing: .12em; text-transform: uppercase;
+}
+.transfer-row input:focus-visible { outline: 2px solid var(--shu); outline-offset: 2px; }
+.transfer-row input::placeholder { color: var(--ink-faint); font-weight: 400; }
+.transfer-row .btn { padding-top: 8px; padding-bottom: 8px; }
+.transfer-result { margin-top: 8px !important; color: var(--ink); }
+.transfer-result:empty { display: none; }
+
 /* "Install app" under the controls, only when the browser can install it */
 .install-line { margin: 14px 0 0; text-align: center; }
 .install-line[hidden] { display: none; }

@@ -53,6 +53,23 @@ public sealed class PlayerProgress
     public void MarkDailySolved(DateOnly day) => _dailySolved.Add(day);
 
     /// <summary>
+    /// Both together, for moving progress to another device: every level and daily puzzle
+    /// solved on either. The player id is <paramref name="from"/>'s, so the statistics count
+    /// the two devices as one player.
+    /// </summary>
+    public static PlayerProgress Merge(PlayerProgress from, PlayerProgress into)
+    {
+        var packs = new Dictionary<string, SortedSet<int>>(StringComparer.OrdinalIgnoreCase);
+        foreach (var source in new[] { from, into })
+            foreach (var (pack, levels) in source.ByPack)
+            {
+                if (!packs.TryGetValue(pack, out var set)) packs[pack] = set = new SortedSet<int>();
+                set.UnionWith(levels);
+            }
+        return new PlayerProgress(packs, from.PlayerId, from.DailySolved.Concat(into.DailySolved));
+    }
+
+    /// <summary>
     /// Days in a row with the daily puzzle solved, counting back from today. Today not solved
     /// yet doesn't break it: then it counts from yesterday.
     /// </summary>

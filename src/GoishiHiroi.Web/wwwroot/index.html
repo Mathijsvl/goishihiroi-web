@@ -153,6 +153,26 @@
           <button type="button" data-value="nl" lang="nl">NL</button>
         </div>
       </div>
+      <div class="transfer">
+        <div class="settings-links">
+          <button type="button" class="link-btn" id="btnTransferSend" data-i18n="transfer.send">Move progress to another device</button>
+          <button type="button" class="link-btn" id="btnTransferReceive" data-i18n="transfer.receive">I have a code</button>
+        </div>
+        <div class="transfer-panel" id="transferSend" hidden>
+          <p data-i18n="transfer.sendHelp">On your other device, open How to play → “I have a code” and enter:</p>
+          <p class="transfer-code" id="transferCode" aria-live="polite"></p>
+          <p class="transfer-note"><span data-i18n="transfer.note">Works once, for 10 minutes.</span>
+            <button type="button" class="link-btn" id="btnTransferLink" data-i18n="transfer.link">Send as a link</button></p>
+        </div>
+        <form class="transfer-panel" id="transferReceive" hidden>
+          <label for="transferInput" data-i18n="transfer.enter">Code from your other device</label>
+          <div class="transfer-row">
+            <input id="transferInput" type="text" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="9" placeholder="K7M-4QX">
+            <button type="submit" class="btn btn-primary" data-i18n="transfer.load">Load</button>
+          </div>
+          <p class="transfer-result" id="transferResult" aria-live="polite"></p>
+        </form>
+      </div>
       <div class="settings-links">
         <button type="button" class="link-btn" id="btnInstallSettings" data-i18n="install" hidden>Install as an app</button>
         <a href="/how-to-play" data-i18n="about" data-i18n-href="about.href">About the game</a>

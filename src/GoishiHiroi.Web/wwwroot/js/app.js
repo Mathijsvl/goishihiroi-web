@@ -399,6 +399,16 @@
   });
   window.addEventListener('appinstalled', () => { installPrompt = null; renderInstall(); });
   el.btnInstall.addEventListener('click', install);
+
+  // ---------------------------------------------------------------- feedback
+
+  // Opens the player's mail app, with the puzzle they're on filled in, so a bug report says where.
+  const FEEDBACK_ADDRESS = 'hello@goishihiroi.com';
+  $('feedbackLink').addEventListener('click', (e) => {
+    const where = document.title.split(' — ')[0]; // "Level 12", "Daily puzzle, 23 Dec"
+    const body = `\n\n\n—\nPlaying: ${where}`;
+    e.currentTarget.href = `mailto:${FEEDBACK_ADDRESS}?subject=${encodeURIComponent('Goishi Hiroi feedback')}&body=${encodeURIComponent(body)}`;
+  });
   el.btnInstallSettings.addEventListener('click', install);
 
   // ---------------------------------------------------------------- playing

@@ -293,6 +293,8 @@ button { font: inherit; color: inherit; }
 
 .verdict-title { margin: 0; font-family: var(--serif); font-size: 28px; }
 .verdict-text { margin: 0 0 18px; color: var(--ink-soft); max-width: 30ch; }
+.verdict-share { margin: -8px 0 18px; font-size: 13px; }
+.verdict-share[hidden] { display: none; }
 .verdict-actions { display: flex; gap: 10px; flex-wrap: wrap; justify-content: center; }
 
 /* ---------- Buttons ---------- */
@@ -539,7 +541,7 @@ kbd {
   padding: 5px 12px; border-radius: 999px; font-size: 13px; color: var(--ink-soft);
 }
 .choice button[aria-pressed="true"] { background: var(--ink); color: var(--paper); }
-.settings-links { display: flex; gap: 18px; margin-top: 10px; font-size: 13px; }
+.settings-links { display: flex; flex-wrap: wrap; gap: 6px 18px; margin-top: 10px; font-size: 13px; }
 .settings-links a, .link-btn { color: var(--ink-soft); text-decoration: underline; text-underline-offset: 3px; }
 .link-btn { appearance: none; border: 0; background: none; padding: 0; cursor: pointer; font-size: 13px; }
 .link-btn[hidden], .install-steps[hidden] { display: none; }
@@ -602,3 +604,12 @@ kbd {
 .doc-back { margin: 0; font-size: 14px; }
 .doc-back a { color: var(--ink-soft); text-decoration: none; }
 .doc-date { margin-top: 40px; font-size: 13px; color: var(--ink-faint); }
+.doc-top { display: flex; justify-content: space-between; align-items: baseline; flex-wrap: wrap; gap: 8px 18px; font-size: 14px; }
+.doc-top .doc-back { margin: 0; color: var(--ink-soft); text-decoration: none; }
+.doc-langs { color: var(--ink-faint); font-size: 13px; }
+.doc-langs a { color: var(--ink-soft); }
+.doc-langs a[aria-current] { color: var(--ink); text-decoration: none; font-weight: 600; }
+.doc-rules { padding-left: 22px; }
+.doc-rules li { margin: 8px 0; padding-left: 4px; }
+.doc a.btn { display: inline-block; margin-top: 10px; text-decoration: none; }
+.doc a.btn-primary { color: var(--paper); }

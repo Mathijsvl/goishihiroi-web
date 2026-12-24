@@ -53,6 +53,7 @@ builder.Services.AddSingleton(isDev && DateOnly.TryParse(builder.Configuration["
     ? new PretendClock(pretendToday)
     : TimeProvider.System);
 builder.Services.AddSingleton<DailyPuzzles>();
+builder.Services.AddSingleton<DailyStandings>();
 builder.Services.AddHostedService<DailyPuzzleMaker>();
 
 builder.Services.AddRazorPages(); // only the private /stats page
@@ -138,12 +139,15 @@ app.Use(async (http, next) =>
 // The game page links its script and stylesheet with a version made from their contents
 // (app.js?v=3f9c2a1b). Every deploy that changes them gives them a new address, so no browser,
 // however stubborn its cache, can combine a new page with an old script or stylesheet.
-// The same for the privacy page, at /privacy.
-var pages = new Dictionary<string, string>
+// The same for the other pages, at addresses without ".html": the privacy page and the
+// How-to-play page in each language (for search engines; they link to each other).
+var pages = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
 {
     ["/"] = VersionedGamePage(app.Environment.WebRootPath, "index.html"),
     ["/index.html"] = VersionedGamePage(app.Environment.WebRootPath, "index.html"),
     ["/privacy"] = VersionedGamePage(app.Environment.WebRootPath, "privacy.html"),
+    ["/how-to-play"] = VersionedGamePage(app.Environment.WebRootPath, "how-to-play.html"),
+    ["/nl/spelregels"] = VersionedGamePage(app.Environment.WebRootPath, "nl-spelregels.html"),
 };
 app.Use(async (http, next) =>
 {
@@ -201,7 +205,7 @@ api.MapGet("/packs/{packId}/levels/{id:int}", (string packId, int id, HttpContex
     return Results.Ok(new LevelDto(pack, level.Id, level.Size, level.Stones.Select(s => new[] { s.X, s.Y }).ToArray(), level.Tip, level.Label));
 });
 
-api.MapPost("/packs/{packId}/levels/{id:int}/solve", (string packId, int id, SolveRequest body, HttpContext http, IProgressStore store, LevelCatalog catalog, DailyPuzzles daily, IPlayEvents events, DevMode dev) =>
+api.MapPost("/packs/{packId}/levels/{id:int}/solve", async (string packId, int id, SolveRequest body, HttpContext http, IProgressStore store, LevelCatalog catalog, DailyPuzzles daily, DailyStandings standings, IPlayEvents events, DevMode dev) =>
 {
     var progress = store.Load(http);
     var isDev = dev.IsOn(http);
@@ -220,9 +224,13 @@ api.MapPost("/packs/{packId}/levels/{id:int}/solve", (string packId, int id, Sol
     if (isDaily) progress.MarkDailySolved(day);
     else progress.MarkCompleted(pack, id);
     store.Save(http, progress);
-    events.Record(progress.PlayerId, PlayEventKind.Solved, pack, id, moves.Count, ClampElapsed(body.ElapsedMs));
-    // The answer has the same shape as GET /progress, or GET /daily for a daily puzzle.
-    return isDaily ? Results.Ok(ToDailyDto(progress, daily, isDev)) : Results.Ok(ToDto(progress, catalog, isDev));
+    var elapsed = ClampElapsed(body.ElapsedMs);
+    events.Record(progress.PlayerId, PlayEventKind.Solved, pack, id, moves.Count, elapsed);
+    // The answer has the same shape as GET /progress, or GET /daily for a daily puzzle. A daily
+    // solve also says how its time compares ("faster than 62%"); dev mode solves aren't counted.
+    if (!isDaily) return Results.Ok(ToDto(progress, catalog, isDev));
+    var standing = elapsed is { } ms ? await standings.SolveAsync(day, progress.PlayerId, ms, count: !isDev) : null;
+    return Results.Ok(ToDailyDto(progress, daily, isDev) with { Standing = standing });
 });
 
 api.MapPost("/packs/{packId}/levels/{id:int}/attempt", (string packId, int id, AttemptRequest body, HttpContext http, IProgressStore store, LevelCatalog catalog, DailyPuzzles daily, IPlayEvents events, DevMode dev) =>
@@ -308,7 +316,8 @@ record ProgressDto(PackDto[] Packs, bool Dev);
 // "Easy", "Medium", "Hard", "Expert" or "Master".
 record PackDto(string Id, string Name, int Total, int Unlocked, int Next, int[] Completed, int Tutorials, int[] Sizes, string?[] Labels);
 // Days: newest first. Id is the "level number" for the level endpoints (20261223).
-record DailyDto(string Today, int Streak, DayDto[] Days);
+// Standing: only in the answer to a solve, see DailyStandings.
+record DailyDto(string Today, int Streak, DayDto[] Days, Standing? Standing = null);
 // Special: a holiday or fun date (name, kanji, note, greeting), or null on an ordinary day.
 record DayDto(int Id, string Date, int Size, string? Label, bool Solved, SpecialDay? Special);
 record LevelDto(string Pack, int Id, int Size, int[][] Stones, string? Tip, string? Label);

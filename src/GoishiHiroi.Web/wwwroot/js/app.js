@@ -8,6 +8,12 @@
 (() => {
   'use strict';
 
+  // Texts in the player's language (js/i18n.js).
+  const { i18n } = window;
+  const { t } = i18n;
+  /** Two sentences after each other. */
+  const sentences = (...parts) => parts.filter(Boolean).join(' ');
+
   // ---------------------------------------------------------------- api
 
   const api = {
@@ -84,6 +90,8 @@
     packId: null,     // which series is being played; "main" is the campaign, "daily" the daily puzzle
     campaignPackId: null, // the last campaign pack played, to return to from a daily puzzle
     levelId: 0,
+    level: null,      // the level as the server sent it
+    solveMs: 0,       // time of the last solve, for sharing
     tip: null,        // tutorial text for the current level
     openedAt: 0,      // when the level was opened (performance.now), for the statistics
     size: 8,
@@ -130,6 +138,8 @@
     btnInstallSettings: $('btnInstallSettings'),
     installSteps: $('installSteps'),
     devBadge: $('devBadge'),
+    btnShare: $('btnShare'),
+    langChoice: $('langChoice'),
   };
 
   const SVG = 'http://www.w3.org/2000/svg';
@@ -169,7 +179,7 @@
     layers.fx = svg('g', {}, el.board);
 
     for (const s of state.stones) {
-      const g = svg('g', { class: 'stone', 'data-key': key(s.x, s.y), role: 'button', 'aria-label': `Stone at column ${s.x + 1}, row ${s.y + 1}` }, layers.stones);
+      const g = svg('g', { class: 'stone', 'data-key': key(s.x, s.y), role: 'button', 'aria-label': t('aria.stone', { x: s.x + 1, y: s.y + 1 }) }, layers.stones);
       svg('circle', { class: 'target-ring', cx: s.x, cy: s.y, r: 0.5 }, g);
       svg('ellipse', { class: 'shadow', cx: s.x + 0.035, cy: s.y + 0.07, rx: 0.42, ry: 0.4 }, g);
       svg('circle', { cx: s.x, cy: s.y, r: 0.43, fill: 'url(#stoneFill)' }, g);
@@ -213,7 +223,7 @@
 
     // header + controls
     const left = state.remaining.size;
-    el.stonesLeft.innerHTML = left === 0 ? 'All stones picked' : `<b>${left}</b> ${left === 1 ? 'stone' : 'stones'} left`;
+    el.stonesLeft.innerHTML = left === 0 ? t('stones.done') : t('stones.left', { n: left });
     el.btnRestart.disabled = state.moves.length === 0 || state.busy;
   }
 
@@ -346,7 +356,22 @@
     for (const b of el.themeChoice.querySelectorAll('button')) b.setAttribute('aria-pressed', String(b.dataset.value === theme));
     const soundOn = sound.enabled() ? 'on' : 'off';
     for (const b of el.soundChoice.querySelectorAll('button')) b.setAttribute('aria-pressed', String(b.dataset.value === soundOn));
+    for (const b of el.langChoice.querySelectorAll('button')) b.setAttribute('aria-pressed', String(b.dataset.value === i18n.choice));
   }
+
+  el.langChoice.addEventListener('click', (e) => {
+    const value = e.target.closest('button')?.dataset.value;
+    if (!value) return;
+    i18n.setChoice(value); // the page's fixed texts
+    renderSettings();
+    if (state.level) renderHeader(); // and the ones the game wrote
+    for (const node of layers.stones?.children || []) {
+      const [x, y] = node.dataset.key.split(',').map(Number);
+      node.setAttribute('aria-label', t('aria.stone', { x: x + 1, y: y + 1 }));
+    }
+    refresh();
+    if (!el.verdict.hidden) hideVerdict(); // its text was written in the old language
+  });
 
   el.themeChoice.addEventListener('click', (e) => {
     const value = e.target.closest('button')?.dataset.value;
@@ -407,7 +432,7 @@
   const FEEDBACK_ADDRESS = 'hello@goishihiroi.com';
   $('feedbackLink').addEventListener('click', (e) => {
     const where = document.title.split(' — ')[0]; // "Level 12", "Daily puzzle, 23 Dec"
-    const body = `\n\n\n—\nPlaying: ${where}`;
+    const body = `\n\n\n—\n${t('mail.playing')}: ${where}`;
     e.currentTarget.href = `mailto:${FEEDBACK_ADDRESS}?subject=${encodeURIComponent('Goishi Hiroi feedback')}&body=${encodeURIComponent(body)}`;
   });
   el.btnInstallSettings.addEventListener('click', install);
@@ -428,19 +453,19 @@
 
   function step(dir) {
     if (state.finished || state.busy) return;
-    if (!state.here) return say('Tap any stone to begin.');
+    if (!state.here) return say(t('hint.begin'));
     const target = nextStone(state.here, dir);
     if (target) pick(target, dir);
     else {
       sound.reject();
-      say(state.lastDir && DIRS[state.lastDir].back === dir ? 'You can’t turn back.' : 'No stone that way.');
+      say(state.lastDir && DIRS[state.lastDir].back === dir ? t('hint.noTurnBack') : t('hint.noStone'));
     }
   }
 
   function explain(dir) {
-    if (!dir) return 'Only straight lines — no diagonals.';
-    if (state.lastDir && DIRS[state.lastDir].back === dir) return 'You can’t turn back the way you came.';
-    return 'You can’t jump over a stone.';
+    if (!dir) return t('hint.diagonal');
+    if (state.lastDir && DIRS[state.lastDir].back === dir) return t('hint.turnBack');
+    return t('hint.jump');
   }
 
   /** The little "lifted off the board" animation of a picked-up stone. */
@@ -510,8 +535,8 @@
     api.attempt(state.packId, state.levelId, 'stuck', state.moves.length, elapsedMs());
     showVerdict({
       stuck: true,
-      title: 'No way forward',
-      text: `${state.remaining.size} ${state.remaining.size === 1 ? 'stone remains' : 'stones remain'}. Try the level again.`,
+      title: t('stuck.title'),
+      text: t('stuck.text', { n: state.remaining.size }),
       action: 'restart',
     });
   }
@@ -560,7 +585,7 @@
     }
 
     state.moves = moves; // the drawn board stays full; this is only for "Try again"
-    el.stonesLeft.textContent = 'All stones picked';
+    el.stonesLeft.textContent = t('stones.done');
     await sleep(skipReplay ? 0 : 260);
   }
 
@@ -572,7 +597,8 @@
 
     try {
       // Check the solution with the server while the replay plays.
-      const solving = api.solve(state.packId, state.levelId, state.moves.map((m) => [m.x, m.y]), elapsedMs());
+      state.solveMs = elapsedMs();
+      const solving = api.solve(state.packId, state.levelId, state.moves.map((m) => [m.x, m.y]), state.solveMs);
       solving.catch(() => {}); // handled below, after the replay
       if (withReplay) await replay();
       const result = await solving;
@@ -589,21 +615,23 @@
       const nextSize = pack.sizes[state.levelId]; // sizes[] is 0-based, so this is the next level's board
       const boardGrows = !last && nextSize > state.size;
 
-      let text = `${state.tip ? 'Tutorial' : 'Level'} ${state.levelId} of ${state.tip ? pack.tutorials : pack.total}.`;
-      if (tutorialDone) text = 'You know the rules. From here on, the levels slowly get harder.';
-      if (boardGrows) text += ` Next, the board grows to ${nextSize} × ${nextSize}.`;
-      if (last) text = `You’ve cleared all ${pack.total} levels. More are on the way.`;
+      let text = state.tip
+        ? t('verdict.ofTutorial', { n: state.levelId, total: pack.tutorials })
+        : t('verdict.ofLevel', { n: state.levelId, total: pack.total });
+      if (tutorialDone) text = t('verdict.tutorialDone');
+      if (boardGrows) text = sentences(text, t('verdict.boardGrows', { n: nextSize }));
+      if (last) text = t('verdict.last', { n: pack.total });
 
       showVerdict({
-        title: last ? 'Every stone gathered' : tutorialDone ? 'Tutorial complete' : state.tip ? 'Got it' : 'Cleared',
+        title: t(last ? 'v.last' : tutorialDone ? 'v.tutorialDone' : state.tip ? 'v.gotIt' : 'v.cleared'),
         text,
         action: last ? null : 'next',
       });
     } catch {
       showVerdict({
         stuck: true,
-        title: 'Not saved yet',
-        text: 'Your solution couldn’t reach the server. Check your connection.',
+        title: t('unsaved.title'),
+        text: t('unsaved.text'),
         action: 'retry',
       });
     } finally {
@@ -614,17 +642,23 @@
 
   // ---------------------------------------------------------------- verdict
 
-  const ACTION_LABELS = { next: 'Next level', restart: 'Restart level', retry: 'Try again' };
+  const ACTION_LABELS = { next: 'action.next', restart: 'action.restart', retry: 'action.retry' };
 
-  /** action: 'next' | 'restart' | 'retry' | 'daily-today' | 'campaign' | null — what the main button does. */
-  function showVerdict({ title, text, stuck = false, action = null, label = null, stamp = null }) {
+  /**
+   * action: 'next' | 'restart' | 'retry' | 'daily-today' | 'campaign' | null — what the main button does.
+   * share: the text the "Share result" link shares (daily puzzles), or null.
+   */
+  function showVerdict({ title, text, stuck = false, action = null, label = null, stamp = null, share = null }) {
     el.verdictTitle.textContent = title;
     el.verdictText.textContent = text;
+    el.btnShare.hidden = !share;
+    el.btnShare.textContent = t('share');
+    shareText = share;
     el.verdict.classList.toggle('stuck', stuck);
     el.verdict.querySelector('.hanko').textContent = stuck ? '詰' : stamp || '済';
     el.btnNext.hidden = !action;
     el.btnNext.dataset.action = action || '';
-    el.btnNext.textContent = label || ACTION_LABELS[action] || '';
+    el.btnNext.textContent = label || (ACTION_LABELS[action] ? t(ACTION_LABELS[action]) : '');
     el.verdict.hidden = false;
     el.btnNext.focus({ preventScroll: true });
   }
@@ -648,43 +682,51 @@
       state.tip = level.tip || null;
       state.stones = level.stones.map(([x, y]) => ({ x, y }));
       state.openedAt = performance.now();
+      state.level = level;
       state.busy = false;
       localStorage.setItem('gh.pack', level.pack);
       if (!isDaily(level.pack)) state.campaignPackId = level.pack;
-
-      if (isDaily(level.pack)) {
-        // "Today 23  Wed · Dec", or "Daily 21  Mon · Dec" for an earlier day.
-        const iso = isoFromId(level.id);
-        el.levelLabel.textContent = iso === state.daily?.today ? 'Today' : 'Daily';
-        el.levelNumber.textContent = fmt(iso, { day: '2-digit' });
-        el.levelTotal.textContent = `${fmt(iso, { weekday: 'short' })} · ${fmt(iso, { month: 'short' })}`;
-      } else {
-        const pack = currentPack();
-        el.levelLabel.textContent = state.tip ? 'Tutorial' : 'Level';
-        el.levelNumber.textContent = String(level.id).padStart(2, '0');
-        el.levelTotal.textContent = `/ ${pack.total}${state.progress.packs.length > 1 ? ` · ${pack.name}` : ''}`;
-      }
-      el.btnVerdictLevels.textContent = isDaily(level.pack) ? 'Calendar' : 'All levels';
-      // Difficulty from the server: Easy, Medium, Hard, Expert or Master (tutorials have none).
-      const difficulty = state.tip ? null : level.label;
-      el.levelDiff.textContent = difficulty || '';
-      el.levelDiff.hidden = !difficulty;
-      // A special day (Christmas, Pi Day, Tanabata…) gets its note above the board and its kanji on the wood.
-      const special = isDaily(level.pack) ? dayById(level.id)?.special : null;
-      const note = state.tip || special?.note || '';
-      el.tip.textContent = note;
-      el.tip.hidden = !note;
-      el.boardKanji.textContent = special?.kanji || '';
-      el.boardKanji.hidden = !special;
-      document.title = isDaily(level.pack)
-        ? `Daily puzzle, ${fmt(isoFromId(level.id), { day: 'numeric', month: 'short' })} — Goishi Hiroi`
-        : `${state.tip ? 'Tutorial' : 'Level'} ${level.id} — Goishi Hiroi`;
+      renderHeader();
       drawBoard();
       restart();
     } catch {
       state.busy = false;
-      say('That level couldn’t be loaded.');
+      say(t('loadFailed'));
     }
+  }
+
+  /** The texts around the board for the current level, in the player's language. */
+  function renderHeader() {
+    const level = state.level;
+    if (isDaily(level.pack)) {
+      // "Today 23  Wed · Dec", or "Daily 21  Mon · Dec" for an earlier day.
+      const iso = isoFromId(level.id);
+      el.levelLabel.textContent = iso === state.daily?.today ? t('today') : t('daily');
+      el.levelNumber.textContent = fmt(iso, { day: '2-digit' });
+      el.levelTotal.textContent = `${fmt(iso, { weekday: 'short' })} · ${fmt(iso, { month: 'short' })}`;
+    } else {
+      const pack = currentPack();
+      el.levelLabel.textContent = state.tip ? t('tutorial') : t('level');
+      el.levelNumber.textContent = String(level.id).padStart(2, '0');
+      el.levelTotal.textContent = `/ ${pack.total}${state.progress.packs.length > 1 ? ` · ${pack.name}` : ''}`;
+    }
+    el.btnVerdictLevels.textContent = isDaily(level.pack) ? t('calendar') : t('allLevels');
+    // Difficulty from the server: Easy, Medium, Hard, Expert or Master (tutorials have none).
+    const difficulty = state.tip ? null : level.label;
+    el.levelDiff.textContent = difficulty ? t(`diff.${difficulty}`) : '';
+    el.levelDiff.hidden = !difficulty;
+    // A special day (Christmas, Pi Day, Tanabata…) gets its note above the board and its kanji on the wood.
+    // Tutorial tips come from the server in English; i18n has them in the other languages.
+    const special = isDaily(level.pack) ? i18n.special(dayById(level.id)?.special) : null;
+    const tip = state.tip ? i18n.maybe(`tip.${level.pack}.${level.id}`) || state.tip : null;
+    const note = tip || special?.note || '';
+    el.tip.textContent = note;
+    el.tip.hidden = !note;
+    el.boardKanji.textContent = special?.kanji || '';
+    el.boardKanji.hidden = !special;
+    document.title = isDaily(level.pack)
+      ? t('title.daily', { date: fmt(isoFromId(level.id), { day: 'numeric', month: 'short' }) })
+      : t(state.tip ? 'title.tutorial' : 'title.level', { n: level.id });
   }
 
   /** The levels sheet: always the campaign (never the daily calendar, that's the Daily button). */
@@ -692,8 +734,8 @@
     const p = packById(packId) || state.progress.packs[0];
     el.btnPlayToday.hidden = true;
     const done = new Set(p.completed);
-    el.levelsTitle.textContent = 'Levels';
-    el.levelsSummary.textContent = `${done.size} of ${p.total} cleared`;
+    el.levelsTitle.textContent = t('levels.title');
+    el.levelsSummary.textContent = t('levels.summary', { done: done.size, total: p.total });
     renderTabs(p.id);
 
     el.levelGrid.className = 'level-grid';
@@ -702,7 +744,7 @@
     for (let i = 1; i <= p.total; i++) {
       // A heading whenever a new part starts: the tutorial, then each board size.
       const size = p.sizes[i - 1];
-      const title = i <= p.tutorials ? 'Tutorial' : `${size} × ${size}`;
+      const title = i <= p.tutorials ? t('tutorial') : `${size} × ${size}`;
       if (title !== chapter) {
         chapter = title;
         const h = document.createElement('li');
@@ -721,7 +763,7 @@
       b.textContent = i;
       b.disabled = status === 'locked';
       const label = p.labels[i - 1];
-      b.setAttribute('aria-label', `${i <= p.tutorials ? 'Tutorial' : 'Level'} ${i}${label && i > p.tutorials ? `, ${label}` : ''}${status === 'done' ? ', cleared' : status === 'locked' ? ', locked' : ''}`);
+      b.setAttribute('aria-label', `${t('aria.level', { tutorial: i <= p.tutorials, n: i })}${label && i > p.tutorials ? `, ${t(`diff.${label}`)}` : ''}${status === 'done' ? t('aria.cleared') : status === 'locked' ? t('aria.locked') : ''}`);
       b.addEventListener('click', () => {
         el.levelsSheet.close();
         loadLevel(p.id, i);
@@ -730,7 +772,7 @@
       if (label && i > p.tutorials) {
         const diff = document.createElement('span');
         diff.className = 'cell-diff';
-        diff.textContent = label;
+        diff.textContent = t(`diff.${label}`);
         diff.setAttribute('aria-hidden', 'true');
         li.appendChild(diff);
       }
@@ -774,7 +816,7 @@
   /** 20261223 → "2026-12-23" */
   const isoFromId = (id) => { const s = String(id); return `${s.slice(0, 4)}-${s.slice(4, 6)}-${s.slice(6, 8)}`; };
   /** Dates are calendar days, not moments: format them in UTC so the browser's time zone can't shift them. */
-  const fmt = (iso, options) => new Date(`${iso}T00:00:00Z`).toLocaleDateString('en-GB', { timeZone: 'UTC', ...options });
+  const fmt = (iso, options) => new Date(`${iso}T00:00:00Z`).toLocaleDateString(i18n.locale, { timeZone: 'UTC', ...options });
   const addDays = (iso, n) => { const d = new Date(`${iso}T00:00:00Z`); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
 
   async function refreshDaily() {
@@ -785,7 +827,7 @@
   /** The Daily button: always the calendar, with "Play today's puzzle" on top while it's open. */
   async function showDaily() {
     await refreshDaily(); // a new day may have started since the page was opened
-    if (!hasDaily()) return say('Today’s puzzle is being made. Try again in a minute.');
+    if (!hasDaily()) return say(t('daily.making'));
     openDaily();
   }
 
@@ -793,22 +835,65 @@
     const iso = isoFromId(state.levelId);
     const isToday = iso === state.daily.today;
     const today = todayPuzzle();
+    const standing = state.daily.standing; // how the time compares, from the server
     let text = isToday
-      ? 'Today’s puzzle is done. A new one arrives at midnight.'
-      : `The puzzle of ${fmt(iso, { weekday: 'long', day: 'numeric', month: 'long' })}.`;
-    if (state.daily.streak > 1) text += ` ${state.daily.streak} days in a row.`;
+      ? t('daily.doneToday')
+      : t('daily.doneDay', { date: fmt(iso, { weekday: 'long', day: 'numeric', month: 'long' }) });
+    if (standing) {
+      text = sentences(text, standing.fasterThan != null
+        ? t('standing.faster', { p: standing.fasterThan })
+        : standing.players <= 1 ? t('standing.first') : t('standing.early', { n: standing.players }));
+    }
+    if (state.daily.streak > 1) text = sentences(text, t('daily.streak', { n: state.daily.streak }));
     // Next: today's puzzle if that's still open, otherwise back to the campaign.
     // Other days are one tap away under "Calendar".
     const todayOpen = today && !today.solved;
     const p = campaignPack();
-    const special = dayById(state.levelId)?.special;
+    const special = i18n.special(dayById(state.levelId)?.special);
     return {
-      title: special?.greeting || 'Cleared',
+      title: special?.greeting || t('v.cleared'),
       stamp: special?.kanji,
       text,
       action: todayOpen ? 'daily-today' : 'campaign',
-      label: todayOpen ? 'Today’s puzzle' : `Back to ${p.next <= p.tutorials ? 'tutorial' : 'level'} ${p.next}`,
+      label: todayOpen ? t('action.today') : t(p.next <= p.tutorials ? 'action.backTutorial' : 'action.backLevel', { n: p.next }),
+      share: shareResult(iso, standing, special),
     };
+  }
+
+  /** m:ss, or h:mm:ss for very long ones. */
+  function clock(ms) {
+    const s = Math.max(1, Math.round(ms / 1000));
+    const pad = (n) => String(n).padStart(2, '0');
+    return s >= 3600 ? `${Math.floor(s / 3600)}:${pad(Math.floor(s / 60) % 60)}:${pad(s % 60)}` : `${Math.floor(s / 60)}:${pad(s % 60)}`;
+  }
+
+  /**
+   * The text to share after a daily puzzle, e.g.
+   *   Goishi Hiroi · 24 Dec 聖
+   *   ✓ 1:42 · faster than 62% · 🔥 5 days
+   *   https://www.goishihiroi.com
+   */
+  function shareResult(iso, standing, special) {
+    const head = t('share.head', { date: fmt(iso, { day: 'numeric', month: 'short' }) }) + (special ? ` ${special.kanji}` : '');
+    const parts = [`✓ ${clock(state.solveMs)}`];
+    if (standing?.fasterThan != null) parts.push(t('share.faster', { p: standing.fasterThan }));
+    if (state.daily.streak > 1) parts.push(t('share.streak', { n: state.daily.streak }));
+    return `${head}\n${parts.join(' · ')}\nhttps://www.goishihiroi.com`;
+  }
+
+  let shareText = null;
+
+  /** The phone's own share menu where there is one, otherwise copied to the clipboard. */
+  async function share() {
+    if (!shareText) return;
+    if (navigator.share && matchMedia('(pointer: coarse)').matches) {
+      try { await navigator.share({ text: shareText }); return; } catch (e) { if (e?.name === 'AbortError') return; }
+    }
+    try {
+      await navigator.clipboard.writeText(shareText);
+      el.btnShare.textContent = t('shared');
+      setTimeout(() => (el.btnShare.textContent = t('share')), 2400);
+    } catch { /* no clipboard (very old browser or blocked): nothing to do */ }
   }
 
   /** The calendar of daily puzzles: newest month first, weeks from Monday to Sunday. */
@@ -816,12 +901,12 @@
     if (!hasDaily()) return openLevels(state.progress.packs[0].id);
     const d = state.daily;
     const solved = d.days.filter((x) => x.solved).length;
-    el.levelsTitle.textContent = 'Daily puzzle';
-    el.levelsSummary.textContent = `${solved} of ${d.days.length} solved${d.streak > 1 ? ` · ${d.streak} days in a row` : ''}`;
+    el.levelsTitle.textContent = t('daily.title');
+    el.levelsSummary.textContent = t('daily.summary', { solved, total: d.days.length }) + (d.streak > 1 ? ` · ${t('daily.streakShort', { n: d.streak })}` : '');
     el.packTabs.hidden = true;
     const today = todayPuzzle();
     el.btnPlayToday.hidden = !today || today.solved || (isDaily() && state.levelId === today.id);
-    el.btnPlayToday.textContent = today?.special ? `Play today’s puzzle · ${today.special.name}` : 'Play today’s puzzle';
+    el.btnPlayToday.textContent = today?.special ? t('daily.playSpecial', { name: i18n.special(today.special).name }) : t('daily.play');
 
     el.levelGrid.className = 'level-grid daily';
     el.levelGrid.replaceChildren();
@@ -834,7 +919,9 @@
       h.textContent = fmt(`${month}-01`, { month: 'long', year: 'numeric' });
       h.setAttribute('aria-hidden', 'true');
       el.levelGrid.appendChild(h);
-      for (const letter of ['M', 'T', 'W', 'T', 'F', 'S', 'S']) {
+      // Monday to Sunday, one letter each in the player's language (5 Jan 2026 was a Monday).
+      for (let i = 0; i < 7; i++) {
+        const letter = fmt(addDays('2026-01-05', i), { weekday: 'narrow' });
         const w = document.createElement('li');
         w.className = 'weekday';
         w.textContent = letter;
@@ -851,6 +938,7 @@
 
       for (let iso = first; iso <= last; iso = addDays(iso, 1)) {
         const day = byDate.get(iso);
+        const special = i18n.special(day?.special);
         const li = document.createElement('li');
         if (day) {
           const isCurrent = isDaily() && state.levelId === day.id;
@@ -858,8 +946,8 @@
           const b = document.createElement('button');
           b.type = 'button';
           b.textContent = Number(iso.slice(8));
-          b.setAttribute('aria-label', `${iso === d.today ? 'Today, ' : ''}${fmt(iso, { weekday: 'long', day: 'numeric', month: 'long' })}${day.special ? `, ${day.special.name}` : ''}, ${day.size} by ${day.size}${day.label ? `, ${day.label}` : ''}${day.solved ? ', solved' : ''}`);
-          if (day.special) b.title = day.special.name;
+          b.setAttribute('aria-label', `${iso === d.today ? t('aria.today') : ''}${fmt(iso, { weekday: 'long', day: 'numeric', month: 'long' })}${special ? `, ${special.name}` : ''}, ${t('aria.size', { n: day.size })}${day.label ? `, ${t(`diff.${day.label}`)}` : ''}${day.solved ? t('aria.solved') : ''}`);
+          if (special) b.title = special.name;
           b.addEventListener('click', () => {
             el.levelsSheet.close();
             loadLevel('daily', day.id);
@@ -875,7 +963,7 @@
           if (day.label) {
             const diff = document.createElement('span');
             diff.className = 'cell-diff';
-            diff.textContent = iso === d.today ? 'Today' : day.label;
+            diff.textContent = iso === d.today ? t('today') : t(`diff.${day.label}`);
             diff.setAttribute('aria-hidden', 'true');
             li.appendChild(diff);
           }
@@ -901,6 +989,7 @@
 
   el.board.addEventListener('click', () => { if (el.board.classList.contains('replaying')) skipReplay = true; });
   el.btnRestart.addEventListener('click', restartByPlayer);
+  el.btnShare.addEventListener('click', share);
   $('btnLevels').addEventListener('click', () => openLevels());
   el.btnDaily.addEventListener('click', showDaily);
   el.btnVerdictLevels.addEventListener('click', () => (isDaily() ? openDaily() : openLevels()));
@@ -942,6 +1031,7 @@
   // ---------------------------------------------------------------- start
 
   (async function boot() {
+    i18n.apply();
     applyTheme(localStorage.getItem('gh.theme') || 'auto');
     renderSettings();
     renderInstall();
@@ -953,7 +1043,7 @@
       [state.progress, state.daily] = await Promise.all([api.progress(), api.daily().catch(() => null)]);
       el.devBadge.hidden = !state.progress.dev; // dev mode, turned on from /stats
     } catch {
-      say('Couldn’t reach the server. Refresh to try again.');
+      say(t('offline'));
       return;
     }
     el.btnDaily.hidden = !state.daily; // also while the very first puzzle is still being made

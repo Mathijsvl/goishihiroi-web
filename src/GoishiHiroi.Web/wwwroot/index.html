@@ -4,7 +4,8 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Goishi Hiroi — 碁石拾い</title>
-  <meta name="description" content="Goishi Hiroi, the Japanese stone-picking puzzle. Pick up every stone in one unbroken path.">
+  <meta name="description" content="Goishi Hiroi, the Japanese stone-picking puzzle. Pick up every stone in one unbroken path, and never turn back. 50 levels and a new puzzle every day, free in your browser.">
+  <link rel="canonical" href="https://www.goishihiroi.com/">
   <meta name="theme-color" content="#f1ebdf" media="(prefers-color-scheme: light)">
   <meta name="theme-color" content="#1a1815" media="(prefers-color-scheme: dark)">
   <link rel="icon" href="/favicon.svg" type="image/svg+xml">
@@ -25,7 +26,26 @@
   <meta name="twitter:card" content="summary_large_image">
   <script src="/js/theme.js"></script>
   <link rel="stylesheet" href="/css/site.css?v=2">
+  <script src="/js/i18n.js" defer></script>
   <script src="/js/app.js?v=2" defer></script>
+
+  <!-- For search engines: what this site is (not run by the browser, so the CSP allows it) -->
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@type": "VideoGame",
+    "name": "Goishi Hiroi",
+    "alternateName": "碁石拾い",
+    "url": "https://www.goishihiroi.com/",
+    "description": "The Japanese stone-picking puzzle. Pick up every stone in one unbroken path, and never turn back.",
+    "genre": "Puzzle",
+    "gamePlatform": "Web browser",
+    "applicationCategory": "Game",
+    "inLanguage": ["en", "nl"],
+    "image": "https://www.goishihiroi.com/og-image.png",
+    "offers": { "@type": "Offer", "price": "0", "priceCurrency": "EUR" }
+  }
+  </script>
 </head>
 <body>
   <div class="page">
@@ -34,7 +54,7 @@
         <span class="wordmark-jp" aria-hidden="true">碁石拾い</span>
         <span class="wordmark-en">Goishi Hiroi</span>
       </h1>
-      <p class="tagline">Pick up every stone.<br>Never turn back.</p>
+      <p class="tagline" data-i18n-html="tagline">Pick up every stone.<br>Never turn back.</p>
     </header>
 
     <main class="stage">
@@ -49,13 +69,14 @@
       <p class="tip" id="tip" hidden></p>
 
       <div class="board-wrap">
-        <svg id="board" class="board" role="application" aria-label="Game board"></svg>
+        <svg id="board" class="board" role="application" aria-label="Game board" data-i18n-aria="board"></svg>
         <span class="board-kanji" id="boardKanji" aria-hidden="true" hidden></span>
 
         <div class="verdict" id="verdict" hidden>
           <div class="hanko" aria-hidden="true">済</div>
           <p class="verdict-title" id="verdictTitle">Cleared</p>
           <p class="verdict-text" id="verdictText"></p>
+          <button type="button" class="link-btn verdict-share" id="btnShare" data-i18n="share" hidden>Share result</button>
           <div class="verdict-actions">
             <button type="button" class="btn btn-primary" id="btnNext">Next level</button>
             <button type="button" class="btn" id="btnVerdictLevels">All levels</button>
@@ -65,17 +86,17 @@
 
       <p class="hint" id="hint" aria-live="polite"></p>
 
-      <nav class="controls" aria-label="Game controls">
-        <button type="button" class="ctl" id="btnRestart"><span>Restart</span><kbd>R</kbd></button>
-        <button type="button" class="ctl" id="btnLevels"><span>Levels</span><kbd>L</kbd></button>
-        <button type="button" class="ctl" id="btnDaily" hidden><span>Daily</span><kbd>T</kbd></button>
-        <button type="button" class="ctl" id="btnRules"><span>How to play</span><kbd>?</kbd></button>
+      <nav class="controls" aria-label="Game controls" data-i18n-aria="controls">
+        <button type="button" class="ctl" id="btnRestart"><span data-i18n="ctl.restart">Restart</span><kbd>R</kbd></button>
+        <button type="button" class="ctl" id="btnLevels"><span data-i18n="ctl.levels">Levels</span><kbd>L</kbd></button>
+        <button type="button" class="ctl" id="btnDaily" hidden><span data-i18n="ctl.daily">Daily</span><kbd>T</kbd></button>
+        <button type="button" class="ctl" id="btnRules"><span data-i18n="ctl.rules">How to play</span><kbd>?</kbd></button>
       </nav>
 
       <p class="dev-badge" id="devBadge" hidden title="Dev mode: everything open, not counted in the stats">DEV</p>
 
       <p class="install-line" id="installLine" hidden>
-        <button type="button" class="link-btn" id="btnInstall">Install as an app</button>
+        <button type="button" class="link-btn" id="btnInstall" data-i18n="install">Install as an app</button>
       </p>
     </main>
   </div>
@@ -84,56 +105,65 @@
     <div class="sheet-head">
       <h2 id="levelsTitle">Levels</h2>
       <p class="sheet-sub" id="levelsSummary"></p>
-      <button type="button" class="sheet-close" data-close aria-label="Close">×</button>
+      <button type="button" class="sheet-close" data-close aria-label="Close" data-i18n-aria="close">×</button>
     </div>
-    <div class="pack-tabs" id="packTabs" role="tablist" aria-label="Level series" hidden></div>
+    <div class="pack-tabs" id="packTabs" role="tablist" aria-label="Level series" data-i18n-aria="levels.series" hidden></div>
     <button type="button" class="btn btn-primary sheet-action" id="btnPlayToday" hidden>Play today’s puzzle</button>
     <ol class="level-grid" id="levelGrid"></ol>
   </dialog>
 
   <dialog class="sheet" id="rulesSheet" aria-labelledby="rulesTitle">
     <div class="sheet-head">
-      <h2 id="rulesTitle">How to play</h2>
-      <p class="sheet-sub">Goishi Hiroi — literally “picking up go stones”.</p>
-      <button type="button" class="sheet-close" data-close aria-label="Close">×</button>
+      <h2 id="rulesTitle" data-i18n="rules.title">How to play</h2>
+      <p class="sheet-sub" data-i18n="rules.sub">Goishi Hiroi — literally “picking up go stones”.</p>
+      <button type="button" class="sheet-close" data-close aria-label="Close" data-i18n-aria="close">×</button>
     </div>
     <ol class="rules">
-      <li><span class="rule-no">一</span><p>Start on <em>any</em> stone. It is picked up.</p></li>
-      <li><span class="rule-no">二</span><p>Move up, down, left or right to the <em>next</em> stone in that line and pick it up. You can’t jump over a stone.</p></li>
-      <li><span class="rule-no">三</span><p>Go straight on or turn a corner — but never turn back the way you came.</p></li>
-      <li><span class="rule-no">四</span><p>Clear the board to finish the level.</p></li>
+      <li><span class="rule-no">一</span><p data-i18n-html="rules.1">Start on <em>any</em> stone. It is picked up.</p></li>
+      <li><span class="rule-no">二</span><p data-i18n-html="rules.2">Move up, down, left or right to the <em>next</em> stone in that line and pick it up. You can’t jump over a stone.</p></li>
+      <li><span class="rule-no">三</span><p data-i18n-html="rules.3">Go straight on or turn a corner — but never turn back the way you came.</p></li>
+      <li><span class="rule-no">四</span><p data-i18n-html="rules.4">Clear the board to finish the level.</p></li>
     </ol>
-    <p class="rules-keys">Tap a stone, or use the arrow keys once you’ve started.</p>
+    <p class="rules-keys" data-i18n="rules.keys">Tap a stone, or use the arrow keys once you’ve started.</p>
 
     <section class="settings" aria-labelledby="settingsTitle">
-      <h3 id="settingsTitle">Settings</h3>
+      <h3 id="settingsTitle" data-i18n="settings">Settings</h3>
       <div class="setting">
-        <span id="soundLabel">Sound &amp; vibration</span>
+        <span id="soundLabel" data-i18n="sound">Sound &amp; vibration</span>
         <div class="choice" role="group" aria-labelledby="soundLabel" id="soundChoice">
-          <button type="button" data-value="on">On</button>
-          <button type="button" data-value="off">Off</button>
+          <button type="button" data-value="on" data-i18n="on">On</button>
+          <button type="button" data-value="off" data-i18n="off">Off</button>
         </div>
       </div>
       <div class="setting">
-        <span id="themeLabel">Theme</span>
+        <span id="themeLabel" data-i18n="theme">Theme</span>
         <div class="choice" role="group" aria-labelledby="themeLabel" id="themeChoice">
-          <button type="button" data-value="auto">Auto</button>
-          <button type="button" data-value="light">Light</button>
-          <button type="button" data-value="dark">Dark</button>
+          <button type="button" data-value="auto" data-i18n="auto">Auto</button>
+          <button type="button" data-value="light" data-i18n="light">Light</button>
+          <button type="button" data-value="dark" data-i18n="dark">Dark</button>
+        </div>
+      </div>
+      <div class="setting">
+        <span id="langLabel" data-i18n="language">Language</span>
+        <div class="choice" role="group" aria-labelledby="langLabel" id="langChoice">
+          <button type="button" data-value="auto" data-i18n="auto">Auto</button>
+          <button type="button" data-value="en" lang="en">EN</button>
+          <button type="button" data-value="nl" lang="nl">NL</button>
         </div>
       </div>
       <div class="settings-links">
-        <button type="button" class="link-btn" id="btnInstallSettings" hidden>Install as an app</button>
-        <a href="mailto:hello@goishihiroi.com" id="feedbackLink">Send feedback</a>
-        <a href="/privacy">Privacy</a>
+        <button type="button" class="link-btn" id="btnInstallSettings" data-i18n="install" hidden>Install as an app</button>
+        <a href="/how-to-play" data-i18n="about" data-i18n-href="about.href">About the game</a>
+        <a href="mailto:hello@goishihiroi.com" id="feedbackLink" data-i18n="feedback">Send feedback</a>
+        <a href="/privacy" data-i18n="privacy">Privacy</a>
       </div>
       <ol class="install-steps" id="installSteps" hidden>
-        <li>Tap the <b>Share</b> button in Safari.</li>
-        <li>Choose <b>Add to Home Screen</b>.</li>
+        <li data-i18n-html="ios.1">Tap the <b>Share</b> button in Safari.</li>
+        <li data-i18n-html="ios.2">Choose <b>Add to Home Screen</b>.</li>
       </ol>
     </section>
 
-    <button type="button" class="btn btn-primary" data-close>Begin</button>
+    <button type="button" class="btn btn-primary" data-close data-i18n="begin">Begin</button>
   </dialog>
 
   <noscript><p class="noscript">This puzzle needs JavaScript.</p></noscript>

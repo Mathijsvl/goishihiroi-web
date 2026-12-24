@@ -110,8 +110,54 @@
       <button type="button" class="sheet-close" data-close aria-label="Close" data-i18n-aria="close">×</button>
     </div>
     <div class="pack-tabs" id="packTabs" role="tablist" aria-label="Level series" data-i18n-aria="levels.series" hidden></div>
-    <button type="button" class="btn btn-primary sheet-action" id="btnPlayToday" hidden>Play today’s puzzle</button>
     <ol class="level-grid" id="levelGrid"></ol>
+  </dialog>
+
+  <!-- The daily puzzles: one month at a time. The lid of the stone bowl fills with a stone for
+       every puzzle solved that month (in go, picked-up stones go in the upturned lid). -->
+  <dialog class="sheet daily-sheet" id="dailySheet" aria-labelledby="dailyTitle">
+    <div class="daily-hero">
+      <svg class="daily-art" viewBox="0 0 360 150" aria-hidden="true" focusable="false">
+        <defs>
+          <radialGradient id="artWood" cx="40%" cy="30%" r="80%">
+            <stop offset="0" class="wood-hi"/><stop offset=".55" class="wood-mid"/><stop offset="1" class="wood-lo"/>
+          </radialGradient>
+          <linearGradient id="artWoodSide" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0" class="wood-mid"/><stop offset="1" class="wood-lo"/>
+          </linearGradient>
+          <radialGradient id="artStone" cx="35%" cy="30%" r="75%">
+            <stop offset="0" stop-color="#6a6a66"/><stop offset=".55" stop-color="#1b1a19"/><stop offset="1" stop-color="#090908"/>
+          </radialGradient>
+        </defs>
+        <!-- the bowl (go-ke) -->
+        <ellipse class="art-shadow" cx="104" cy="134" rx="58" ry="8"/>
+        <path class="art-wood" d="M50 84 C50 128 74 138 104 138 C134 138 158 128 158 84 Z"/>
+        <ellipse class="art-rim" cx="104" cy="84" rx="54" ry="13"/>
+        <ellipse class="art-inside" cx="104" cy="84" rx="47" ry="9.5"/>
+        <!-- its lid, upside down, with the picked-up stones -->
+        <ellipse class="art-shadow" cx="236" cy="132" rx="86" ry="9"/>
+        <path class="art-wood-side" d="M152 112 C156 126 190 132 236 132 C282 132 316 126 320 112 Z"/>
+        <ellipse class="art-rim" cx="236" cy="112" rx="84" ry="17"/>
+        <ellipse class="art-inside" cx="236" cy="112" rx="76" ry="13.5"/>
+        <g id="artStones"></g>
+      </svg>
+      <span class="daily-hero-month" id="heroMonth" aria-hidden="true"></span>
+      <span class="daily-hero-seal" id="heroSeal" aria-hidden="true" hidden>満</span>
+      <h2 id="dailyTitle" data-i18n="daily.title">Daily puzzle</h2>
+      <p class="daily-streak" id="dailyStreak"></p>
+      <button type="button" class="sheet-close" data-close aria-label="Close" data-i18n-aria="close">×</button>
+    </div>
+    <div class="daily-body">
+      <div class="month-bar">
+        <button type="button" class="month-step" id="btnMonthPrev" aria-label="Previous month" data-i18n-aria="cal.prev">‹</button>
+        <h3 id="monthTitle" aria-live="polite"></h3>
+        <button type="button" class="month-step" id="btnMonthNext" aria-label="Next month" data-i18n-aria="cal.next">›</button>
+        <span class="month-count" id="monthCount"></span>
+      </div>
+      <ol class="level-grid daily" id="calGrid"></ol>
+      <p class="cal-info" id="calInfo" aria-live="polite"></p>
+      <button type="button" class="btn btn-primary cal-play" id="btnPlayDay">Play</button>
+    </div>
   </dialog>
 
   <dialog class="sheet" id="rulesSheet" aria-labelledby="rulesTitle">

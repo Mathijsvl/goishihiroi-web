@@ -156,10 +156,14 @@ var pages = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
     ["/how-to-play"] = VersionedGamePage(app.Environment.WebRootPath, "how-to-play.html"),
     ["/nl/spelregels"] = VersionedGamePage(app.Environment.WebRootPath, "nl-spelregels.html"),
 };
+// Each daily puzzle has its own address, /daily/2026-12-26, and /daily is today's: the game
+// page itself, which opens that puzzle.
+var dailyAddress = new System.Text.RegularExpressions.Regex(@"^/daily(/\d{4}-\d{2}-\d{2})?/?$", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
 app.Use(async (http, next) =>
 {
+    var path = http.Request.Path.Value ?? "";
     if ((HttpMethods.IsGet(http.Request.Method) || HttpMethods.IsHead(http.Request.Method))
-        && pages.TryGetValue(http.Request.Path.Value ?? "", out var page))
+        && (pages.TryGetValue(path, out var page) || (dailyAddress.IsMatch(path) && pages.TryGetValue("/", out page))))
     {
         http.Response.ContentType = "text/html; charset=utf-8";
         http.Response.Headers.CacheControl = "no-cache";

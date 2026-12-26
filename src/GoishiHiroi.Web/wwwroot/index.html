@@ -59,7 +59,68 @@
       <p class="tagline" data-i18n-html="tagline">Pick up every stone.<br>Never turn back.</p>
     </header>
 
-    <main class="stage">
+    <!-- Home: the daily puzzle, continue the campaign, levels, how to play -->
+    <main class="home" id="home">
+      <div class="home-brand">
+        <h1 class="home-title" aria-label="Goishi Hiroi">
+          <span class="home-jp" aria-hidden="true">碁石拾い</span>
+          <span class="home-en" aria-hidden="true">Goishi Hiroi</span>
+        </h1>
+        <p class="home-tag" data-i18n-html="tagline">Pick up every stone.<br>Never turn back.</p>
+      </div>
+
+      <section class="daily-card" id="dailyCard" aria-labelledby="dailyCardTitle" hidden>
+        <svg class="daily-card-art" viewBox="0 0 120 120" aria-hidden="true" focusable="false">
+          <path class="dc-grid" d="M10 30H130M10 60H130M10 90H130M30 10V130M60 10V130M90 10V130"/>
+          <path class="dc-trail" d="M30 90V60H90"/>
+          <path class="dc-trail dc-trail-done" d="M30 90V60H90V30H60"/>
+          <circle class="dc-stone dc-faint" cx="30" cy="90" r="11"/>
+          <circle class="dc-stone dc-faint" cx="30" cy="60" r="11"/>
+          <circle class="dc-stone" cx="90" cy="60" r="11"/>
+          <circle class="dc-stone" cx="90" cy="30" r="11"/>
+          <circle class="dc-stone" cx="60" cy="30" r="11"/>
+        </svg>
+        <span class="daily-card-seal" id="dailyCardSeal" aria-hidden="true">新</span>
+        <p class="daily-card-label"><span id="dailyCardTitle" data-i18n="daily.title">Daily puzzle</span><span class="daily-card-new" id="dailyCardNew" data-i18n="home.new">New</span><span class="daily-card-done" data-i18n="home.solved">✓ Solved</span><span class="daily-card-streak" id="dailyCardStreak" hidden></span></p>
+        <p class="daily-card-date"><span class="daily-card-day" id="dailyCardDay"></span><span class="daily-card-month" id="dailyCardMonth"></span></p>
+        <p class="daily-card-meta" id="dailyCardMeta"></p>
+        <div class="daily-card-actions">
+          <button type="button" class="btn btn-primary" id="btnDailyPlay">Play</button>
+          <button type="button" class="link-btn" id="btnDailyCalendar" data-i18n="home.earlier">Earlier puzzles</button>
+        </div>
+      </section>
+
+      <div class="home-actions">
+        <button type="button" class="home-btn home-btn-main" id="btnContinue">
+          <span class="home-btn-title" id="continueTitle">Continue</span>
+          <span class="home-btn-sub" id="continueSub"></span>
+        </button>
+        <button type="button" class="home-btn" id="btnHomeLevels">
+          <span class="home-btn-title" data-i18n="ctl.levels">Levels</span>
+          <span class="home-btn-sub" id="levelsSub"></span>
+        </button>
+      </div>
+
+      <p class="home-note" id="homeNote" aria-live="polite"></p>
+
+      <nav class="home-links">
+        <button type="button" class="link-btn" id="btnHomeRules" data-i18n="ctl.rules">How to play</button>
+        <button type="button" class="link-btn" id="btnInstall" data-i18n="install" hidden>Install as an app</button>
+      </nav>
+    </main>
+
+    <!-- The game -->
+    <main class="stage" id="game" hidden>
+      <div class="game-bar">
+        <button type="button" class="icon-btn" id="btnHome" aria-label="Home" data-i18n-aria="home">
+          <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M15 5l-7 7 7 7"/></svg>
+        </button>
+        <span class="game-bar-name" aria-hidden="true">碁石拾い</span>
+        <button type="button" class="icon-btn" id="btnSettings" aria-label="Settings" data-i18n-aria="settings">
+          <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M19.26 9.75 L21.86 10.31 L21.86 13.69 L19.26 14.25 L18.72 15.55 L20.17 17.77 L17.77 20.17 L15.55 18.72 L14.25 19.26 L13.69 21.86 L10.31 21.86 L9.75 19.26 L8.45 18.72 L6.23 20.17 L3.83 17.77 L5.28 15.55 L4.74 14.25 L2.14 13.69 L2.14 10.31 L4.74 9.75 L5.28 8.45 L3.83 6.23 L6.23 3.83 L8.45 5.28 L9.75 4.74 L10.31 2.14 L13.69 2.14 L14.25 4.74 L15.55 5.28 L17.77 3.83 L20.17 6.23 L18.72 8.45 Z"/><circle cx="12" cy="12" r="3.1"/></svg>
+        </button>
+      </div>
+
       <div class="level-line">
         <span class="level-label" id="levelLabel">Level</span>
         <span class="level-number" id="levelNumber"></span>
@@ -91,17 +152,11 @@
       <nav class="controls" aria-label="Game controls" data-i18n-aria="controls">
         <button type="button" class="ctl" id="btnRestart"><span data-i18n="ctl.restart">Restart</span><kbd>R</kbd></button>
         <button type="button" class="ctl" id="btnLevels"><span data-i18n="ctl.levels">Levels</span><kbd>L</kbd></button>
-        <button type="button" class="ctl" id="btnDaily" hidden><span data-i18n="ctl.daily">Daily</span><kbd>T</kbd></button>
-        <button type="button" class="ctl" id="btnRules"><span data-i18n="ctl.rules">How to play</span><kbd>?</kbd></button>
       </nav>
 
-      <p class="dev-badge" id="devBadge" hidden title="Dev mode: everything open, not counted in the stats">DEV</p>
-
-      <p class="install-line" id="installLine" hidden>
-        <button type="button" class="link-btn" id="btnInstall" data-i18n="install">Install as an app</button>
-      </p>
     </main>
   </div>
+  <p class="dev-badge" id="devBadge" hidden title="Dev mode: everything open, not counted in the stats">DEV</p>
 
   <dialog class="sheet" id="levelsSheet" aria-labelledby="levelsTitle">
     <div class="sheet-head">
@@ -162,7 +217,7 @@
 
   <dialog class="sheet" id="rulesSheet" aria-labelledby="rulesTitle">
     <div class="sheet-head">
-      <h2 id="rulesTitle" data-i18n="rules.title">How to play</h2>
+      <h2 id="rulesTitle">How to play</h2>
       <p class="sheet-sub" data-i18n="rules.sub">Goishi Hiroi means “picking up go stones”.</p>
       <button type="button" class="sheet-close" data-close aria-label="Close" data-i18n-aria="close">×</button>
     </div>
@@ -231,7 +286,7 @@
       </ol>
     </section>
 
-    <button type="button" class="btn btn-primary" data-close data-i18n="begin">Begin</button>
+    <button type="button" class="btn btn-primary" data-close id="btnRulesDone" data-i18n="done">Done</button>
   </dialog>
 
   <noscript><p class="noscript">This puzzle needs JavaScript.</p></noscript>

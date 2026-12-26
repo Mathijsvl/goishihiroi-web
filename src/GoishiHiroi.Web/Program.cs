@@ -30,6 +30,7 @@ if (Environment.GetEnvironmentVariable("WEBSITE_INSTANCE_ID") is not null && azu
 
 builder.Services.AddSingleton<IProgressStore, CookieProgressStore>();
 builder.Services.AddSingleton<ProgressTransfer>();
+builder.Services.AddSingleton<RecoveryCodes>();
 builder.Services.AddSingleton<Hints>();
 
 // Play statistics go to the database in connection string "Game" (Azure SQL; LocalDB when
@@ -275,10 +276,17 @@ api.MapPost("/transfer", (HttpContext http, IProgressStore store, ProgressTransf
     return Results.Ok(new TransferCodeDto(code, (int)ProgressTransfer.Lifetime.TotalSeconds));
 });
 
-app.MapPost("/api/transfer/redeem", (RedeemRequest body, HttpContext http, IProgressStore store, ProgressTransfer transfer, LevelCatalog catalog, DevMode dev) =>
+app.MapPost("/api/transfer/redeem", async (RedeemRequest body, HttpContext http, IProgressStore store, ProgressTransfer transfer, RecoveryCodes recovery, LevelCatalog catalog, DevMode dev, ILogger<RecoveryCodes> log) =>
 {
-    if (transfer.Redeem(body.Code) is not { } moved)
-        return Results.NotFound(new { error = "That code doesn't work. It may have expired (10 minutes) or been used already." });
+    // A transfer code from another device, or else a recovery code made on the statistics page.
+    var moved = transfer.Redeem(body.Code);
+    if (moved is null)
+    {
+        try { moved = await recovery.RedeemAsync(body.Code, http.RequestAborted); }
+        catch (Exception ex) when (!http.RequestAborted.IsCancellationRequested) { log.LogWarning(ex, "Couldn't check a recovery code."); }
+    }
+    if (moved is null)
+        return Results.NotFound(new { error = "That code doesn't work. It may have expired or been used already." });
 
     var here = store.Load(http);
     var merged = PlayerProgress.Merge(moved, here);

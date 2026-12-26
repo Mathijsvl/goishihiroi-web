@@ -142,6 +142,31 @@
     }
   }
 
+  <section class="dev" aria-labelledby="recoveryTitle">
+    <h2 id="recoveryTitle">Give a player their levels back</h2>
+    <p>For someone who lost their progress, for example after clearing their browser data. Make a code with the
+       level they were on and send it to them. They open the link, or enter the code under
+       How to play → “I have a code”. It works once, for 7 days. Daily puzzles can’t be given back.</p>
+    @if (Model.Recovery is { } code)
+    {
+      var link = $"{Request.Scheme}://{Request.Host}/#code={code.Code}";
+      <div class="recovery-code">
+        <p>Continues on level <b>@(code.ClearedUpTo + 1)</b>. Valid until @code.ExpiresAt.ToString("ddd d MMM HH:mm", CultureInfo.InvariantCulture) UTC.</p>
+        <p class="code">@code.Code</p>
+        <p><a href="@link">@link</a></p>
+      </div>
+    }
+    @if (Model.RecoveryProblem is not null)
+    {
+      <p class="dev-message">@Model.RecoveryProblem</p>
+    }
+    <form method="post" action="/stats?handler=Recovery">
+      @Html.AntiForgeryToken()
+      <label>Continue on level <input type="number" name="level" min="2" max="@(Model.LevelCount + 1)" required></label>
+      <button type="submit">Make a code</button>
+    </form>
+  </section>
+
   <section class="dev" aria-labelledby="devTitle">
     <h2 id="devTitle">Dev mode</h2>
     @if (Model.DevMessage is not null)

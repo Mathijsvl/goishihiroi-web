@@ -14,6 +14,7 @@ public sealed class GameDb(DbContextOptions<GameDb> options) : DbContext(options
 {
     public DbSet<PlayEvent> PlayEvents => Set<PlayEvent>();
     public DbSet<DailyPuzzle> DailyPuzzles => Set<DailyPuzzle>();
+    public DbSet<RecoveryCode> RecoveryCodes => Set<RecoveryCode>();
 
     protected override void OnModelCreating(ModelBuilder model)
     {
@@ -26,7 +27,27 @@ public sealed class GameDb(DbContextOptions<GameDb> options) : DbContext(options
         var d = model.Entity<DailyPuzzle>();
         d.HasKey(x => x.Day);
         d.Property(x => x.Rows).HasMaxLength(200).IsRequired();
+
+        var r = model.Entity<RecoveryCode>();
+        r.HasKey(x => x.Code);
+        r.Property(x => x.Code).HasMaxLength(8);
+        r.Property(x => x.Pack).HasMaxLength(32).IsRequired();
     }
+}
+
+/// <summary>
+/// A code made on the statistics page to give a player their levels back, for example after
+/// they cleared their browser data. Works once, until <see cref="ExpiresAt"/>.
+/// </summary>
+public sealed class RecoveryCode
+{
+    public string Code { get; set; } = "";
+    public string Pack { get; set; } = "";
+    /// <summary>Levels 1 up to and including this one count as cleared.</summary>
+    public int ClearedUpTo { get; set; }
+    public DateTime CreatedAt { get; set; }
+    public DateTime ExpiresAt { get; set; }
+    public DateTime? UsedAt { get; set; }
 }
 
 public enum PlayEventKind

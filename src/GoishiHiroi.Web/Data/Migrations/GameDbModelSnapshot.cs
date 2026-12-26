@@ -83,6 +83,34 @@ namespace GoishiHiroi.Web.Data.Migrations
 
                     b.ToTable("PlayEvents");
                 });
+
+            modelBuilder.Entity("GoishiHiroi.Web.Data.RecoveryCode", b =>
+                {
+                    b.Property<string>("Code")
+                        .HasMaxLength(8)
+                        .HasColumnType("nvarchar(8)");
+
+                    b.Property<int>("ClearedUpTo")
+                        .HasColumnType("int");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<DateTime>("ExpiresAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("Pack")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("nvarchar(32)");
+
+                    b.Property<DateTime?>("UsedAt")
+                        .HasColumnType("datetime2");
+
+                    b.HasKey("Code");
+
+                    b.ToTable("RecoveryCodes");
+                });
 #pragma warning restore 612, 618
         }
     }

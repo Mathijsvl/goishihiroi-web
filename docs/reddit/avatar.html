@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8"><style>html,body{margin:0;background:transparent}svg{display:block}</style></head>
+<body>
+<!-- Reddit community avatar: shown as a circle, so everything stays inside it -->
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256">
+  <defs>
+    <linearGradient id="wood" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#e6c07f"/><stop offset=".55" stop-color="#dcb36f"/><stop offset="1" stop-color="#cfa25e"/>
+    </linearGradient>
+    <radialGradient id="stone" cx=".36" cy=".32" r=".75">
+      <stop offset="0" stop-color="#6b6a66"/><stop offset=".42" stop-color="#232220"/><stop offset="1" stop-color="#080807"/>
+    </radialGradient>
+    <pattern id="grain" width="256" height="256" patternUnits="userSpaceOnUse">
+      <path d="M18 0C22 80 14 170 20 256M61 0C57 90 66 180 60 256M103 0C108 70 99 160 106 256M150 0C146 90 155 170 148 256M193 0C198 80 189 180 196 256M236 0C232 90 240 170 234 256" stroke="#b98d47" stroke-opacity=".16" stroke-width="2" fill="none"/>
+    </pattern>
+  </defs>
+  <rect width="256" height="256" fill="url(#wood)"/>
+  <rect width="256" height="256" fill="url(#grain)"/>
+  <g stroke="#3b2a14" stroke-opacity=".75" stroke-width="2.4">
+    <path d="M64 0V256M128 0V256M192 0V256M0 64H256M0 128H256M0 192H256"/>
+  </g>
+  <!-- the path so far: up from the bottom left, then right, to the stone just picked -->
+  <path d="M64 192V128H128" fill="none" stroke="#c0392b" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/>
+  <circle cx="64" cy="192" r="7" fill="#c0392b"/>
+  <circle cx="128" cy="128" r="16" fill="none" stroke="#c0392b" stroke-width="5.5"/>
+  <!-- stones still to pick up -->
+  <g>
+    <ellipse cx="195" cy="132" rx="27" ry="26" fill="#3c2305" opacity=".35"/>
+    <circle cx="192" cy="128" r="26" fill="url(#stone)"/>
+    <ellipse cx="131" cy="68" rx="27" ry="26" fill="#3c2305" opacity=".35"/>
+    <circle cx="128" cy="64" r="26" fill="url(#stone)"/>
+    <ellipse cx="195" cy="196" rx="27" ry="26" fill="#3c2305" opacity=".35"/>
+    <circle cx="192" cy="192" r="26" fill="url(#stone)"/>
+  </g>
+</svg>
+</body></html>

@@ -645,7 +645,7 @@ kbd {
 
 /* Dev mode mark (see /stats) */
 .dev-badge {
-  margin: 12px auto 0; width: max-content; padding: 2px 8px;
+  position: fixed; left: 12px; bottom: 12px; margin: 0; padding: 2px 8px;
   border: 1px solid var(--shu); border-radius: 3px; color: var(--shu);
   font: 600 10px/1.4 var(--sans); letter-spacing: .2em;
 }
@@ -672,10 +672,174 @@ kbd {
 .transfer-result:empty { display: none; }
 
 /* "Install app" under the controls, only when the browser can install it */
-.install-line { margin: 14px 0 0; text-align: center; }
-.install-line[hidden] { display: none; }
 
 .noscript { text-align: center; padding: 40px; }
+
+/* ---------- Two screens: home and the game ---------- */
+
+/* Only one is shown; the vertical wordmark beside the board belongs to the game screen. */
+.home[hidden], .stage[hidden] { display: none; }
+body[data-screen="home"] .masthead { display: none; }
+
+.home {
+  grid-column: 2;
+  width: min(440px, 100%);
+  display: flex;
+  flex-direction: column;
+  gap: 22px;
+  animation: fade .35s var(--ease);
+}
+
+.home-brand { display: grid; justify-items: center; gap: 6px; text-align: center; padding: 8px 0 6px; }
+.home-title { margin: 0; display: grid; justify-items: center; gap: 8px; font-weight: 400; }
+.home-jp { font: 400 clamp(46px, 13vw, 64px)/1 var(--serif); letter-spacing: .14em; margin-right: -.14em; }
+.home-en { font-size: 11px; letter-spacing: .42em; margin-right: -.42em; text-transform: uppercase; color: var(--ink-soft); }
+.home-tag { margin: 8px 0 0; font: 400 14px/1.5 var(--serif); color: var(--ink-faint); }
+
+/* The daily puzzle: a piece of the board, with a seal while today's puzzle is waiting */
+.daily-card {
+  position: relative;
+  overflow: hidden;
+  padding: 20px 22px 18px;
+  border-radius: 6px;
+  color: var(--grid);
+  background:
+    repeating-linear-gradient(96deg, rgba(120, 70, 10, .045) 0 2px, transparent 2px 9px),
+    linear-gradient(160deg, var(--kaya-hi), var(--kaya) 55%, var(--kaya-lo));
+  box-shadow: 0 0 0 1px rgba(90, 60, 20, .18), 0 5px 0 -1px var(--kaya-edge), 0 24px 36px -26px var(--shadow);
+}
+.daily-card[hidden] { display: none; }
+.daily-card-art { position: absolute; right: -8px; bottom: -8px; width: 132px; opacity: .9; pointer-events: none; }
+.dc-grid { fill: none; stroke: var(--grid); stroke-width: 1.4; opacity: .5; }
+.dc-trail { fill: none; stroke: var(--shu); stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; opacity: .8; }
+.dc-stone { fill: #1b1a19; }
+.dc-faint { opacity: .14; }
+.daily-card-seal {
+  position: absolute;
+  top: 16px;
+  right: 18px;
+  width: 40px;
+  height: 40px;
+  display: grid;
+  place-items: center;
+  border: 2.5px solid var(--shu);
+  border-radius: 5px;
+  color: var(--shu);
+  font: 400 24px/1 var(--serif);
+  transform: rotate(-8deg);
+}
+/* Solved today: a big red 済 stamp, a "Solved" tag, and the path in the picture walked to the end */
+.daily-card.solved .daily-card-seal {
+  top: 14px;
+  right: 16px;
+  width: 64px;
+  height: 64px;
+  border-width: 3.5px;
+  font-size: 40px;
+  mix-blend-mode: multiply;
+  animation: stamp .45s cubic-bezier(.3, 1.6, .5, 1) both .15s;
+}
+.daily-card-done {
+  display: none;
+  padding: 3px 9px 2px;
+  border-radius: 999px;
+  background: var(--grid);
+  color: var(--kaya-hi);
+  font-size: 10px;
+  letter-spacing: .12em;
+}
+.daily-card.solved .daily-card-done { display: inline-block; }
+.daily-card-streak {
+  padding: 3px 9px 2px;
+  border-radius: 999px;
+  background: rgba(255, 248, 232, .45);
+  box-shadow: inset 0 0 0 1px rgba(43, 29, 11, .25);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: .04em;
+  text-transform: none;
+  white-space: nowrap;
+}
+.daily-card-streak[hidden] { display: none; }
+.dc-trail-done { display: none; }
+.daily-card.solved .dc-trail-done { display: inline; }
+.daily-card.solved .dc-trail:not(.dc-trail-done) { display: none; }
+.daily-card.solved .dc-stone { opacity: .14; }
+.daily-card-label { margin: 0; padding-right: 70px; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; font-size: 11px; letter-spacing: .24em; text-transform: uppercase; }
+.daily-card-new {
+  padding: 2px 7px 1px;
+  border-radius: 999px;
+  background: var(--shu);
+  color: #f7efe2;
+  font-size: 10px;
+  letter-spacing: .12em;
+}
+.daily-card.solved .daily-card-new { display: none; }
+.daily-card-date { margin: 10px 0 0; display: flex; align-items: baseline; gap: 10px; }
+.daily-card-day { font: 400 52px/.9 var(--serif); font-variant-numeric: lining-nums; }
+.daily-card-month { font: 400 17px/1.2 var(--serif); }
+.daily-card-meta { margin: 8px 0 16px; min-height: 1.4em; font-size: 13px; opacity: .8; max-width: 62%; }
+.daily-card-actions { display: flex; align-items: center; gap: 18px; position: relative; }
+.daily-card .btn-primary { background: var(--grid); border-color: var(--grid); color: var(--kaya-hi); padding: 11px 22px; }
+.daily-card .btn-primary:hover { background: var(--shu); border-color: var(--shu); color: #f7efe2; }
+.daily-card .link-btn { color: var(--grid); font-size: 14px; }
+.daily-card .link-btn:focus-visible, .daily-card .btn:focus-visible { outline: 2px solid var(--grid); outline-offset: 3px; }
+
+/* Continue and Levels */
+.home-actions { display: grid; gap: 10px; }
+.home-btn {
+  appearance: none;
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+  padding: 15px 22px;
+  border: 1px solid var(--ink);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--ink);
+  text-align: left;
+  cursor: pointer;
+  transition: background .15s, color .15s, border-color .15s;
+}
+.home-btn:hover { background: var(--paper-deep); }
+.home-btn:focus-visible, .icon-btn:focus-visible { outline: 2px solid var(--shu); outline-offset: 3px; }
+.home-btn-title { font: 400 19px/1.2 var(--serif); }
+.home-btn-sub { font-size: 13px; color: var(--ink-soft); white-space: nowrap; }
+.home-btn-main { background: var(--ink); color: var(--paper); }
+.home-btn-main .home-btn-sub { color: color-mix(in srgb, var(--paper) 72%, transparent); }
+.home-btn-main:hover { background: var(--shu); border-color: var(--shu); }
+
+.home-note { margin: -8px 0 0; min-height: 1.4em; text-align: center; font-size: 13px; color: var(--ink-soft); }
+.home-links { display: flex; justify-content: center; gap: 22px; }
+.home-links .link-btn { font-size: 14px; }
+
+/* The bar above the game: back home, the name, settings */
+.game-bar { display: flex; align-items: center; justify-content: space-between; margin: -6px -10px 10px; }
+.game-bar-name { font: 400 17px/1 var(--serif); letter-spacing: .12em; color: var(--ink-soft); visibility: hidden; }
+.icon-btn {
+  appearance: none;
+  width: 42px;
+  height: 42px;
+  display: grid;
+  place-items: center;
+  border: 0;
+  border-radius: 50%;
+  background: none;
+  color: var(--ink-soft);
+  cursor: pointer;
+  transition: background .15s, color .15s;
+}
+.icon-btn:hover { color: var(--ink); background: var(--paper-deep); }
+.icon-btn svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+
+/* Opened from the game, the sheet is the settings first and the rules after */
+#rulesSheet[open] { display: flex; flex-direction: column; }
+#rulesSheet > .btn { align-self: flex-start; }
+#rulesSheet.settings-first .settings { order: -1; margin-top: 0; padding-top: 0; border-top: 0; padding-bottom: 6px; }
+#rulesSheet.settings-first .sheet-head { order: -2; }
+#rulesSheet.settings-first .rules { padding-top: 6px; border-top: 1px solid var(--rule); }
 
 /* ---------- Small screens ---------- */
 
@@ -702,6 +866,13 @@ kbd {
   .month-bar h3 { min-width: 0; flex: 1; text-align: left; }
   .month-bar { flex-wrap: wrap; }
   .level-grid { grid-template-columns: repeat(6, 1fr); }
+
+  /* Phone: the game gets the whole screen, with the name in the bar above it */
+  body[data-screen="game"] .masthead { display: none; }
+  .game-bar-name { visibility: visible; }
+  .page { padding-top: max(14px, env(safe-area-inset-top)); }
+  .home { grid-column: 1; gap: 20px; }
+  body[data-screen="home"] .page { align-content: center; padding-bottom: 40px; }
 }
 
 @media (max-width: 420px) {

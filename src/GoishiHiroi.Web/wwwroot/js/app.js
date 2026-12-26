@@ -124,7 +124,6 @@
     verdictText: $('verdictText'),
     btnNext: $('btnNext'),
     btnRestart: $('btnRestart'),
-    btnDaily: $('btnDaily'),
     btnVerdictLevels: $('btnVerdictLevels'),
     boardKanji: $('boardKanji'),
     levelsTitle: $('levelsTitle'),
@@ -134,7 +133,6 @@
     rulesSheet: $('rulesSheet'),
     soundChoice: $('soundChoice'),
     themeChoice: $('themeChoice'),
-    installLine: $('installLine'),
     btnInstall: $('btnInstall'),
     btnInstallSettings: $('btnInstallSettings'),
     installSteps: $('installSteps'),
@@ -366,11 +364,13 @@
     i18n.setChoice(value); // the page's fixed texts
     renderSettings();
     if (state.level) renderHeader(); // and the ones the game wrote
+    if (state.progress) renderHome();
+    titleSheet();
     for (const node of layers.stones?.children || []) {
       const [x, y] = node.dataset.key.split(',').map(Number);
       node.setAttribute('aria-label', t('aria.stone', { x: x + 1, y: y + 1 }));
     }
-    refresh();
+    if (layers.stones) refresh(); // no board yet while only the home screen has been shown
     if (!el.verdict.hidden) hideVerdict(); // its text was written in the old language
   });
 
@@ -401,7 +401,7 @@
 
   function renderInstall() {
     const can = !isInstalled() && (installPrompt !== null || isApple());
-    el.installLine.hidden = !can;
+    el.btnInstall.hidden = !can;
     el.btnInstallSettings.hidden = !can;
   }
 
@@ -758,6 +758,112 @@
     el.verdict.hidden = true;
   }
 
+  // ---------------------------------------------------------------- screens
+
+  // Two screens in one page: home (the daily puzzle, continue, levels, how to play) and the
+  // game. Going into a level adds a step to the browser's history, so the phone's back button
+  // (or swiping back) returns home instead of leaving the site.
+  const screens = { home: $('home'), game: $('game') };
+  const HOME_TITLE = document.title;
+  const onHome = () => document.body.dataset.screen !== 'game';
+
+  function showScreen(name) {
+    document.body.dataset.screen = name;
+    screens.home.hidden = name !== 'home';
+    screens.game.hidden = name !== 'game';
+    if (name === 'home') document.title = HOME_TITLE;
+    else if (state.level) renderHeader(); // also sets the level's title
+    window.scrollTo(0, 0);
+  }
+
+  function enterGame() {
+    if (!onHome()) return;
+    history.pushState({ screen: 'game' }, '');
+    showScreen('game');
+  }
+
+  function goHome() {
+    if (history.state?.screen === 'game') history.back(); // the popstate below shows home
+    else showHome();
+  }
+
+  async function showHome() {
+    showScreen('home');
+    renderHome();
+    await refreshDaily(); // a new day may have started while playing
+    renderHome();
+  }
+
+  window.addEventListener('popstate', (e) => {
+    for (const d of document.querySelectorAll('dialog[open]')) d.close();
+    if (e.state?.screen === 'game' && state.level) showScreen('game');
+    else showHome();
+  });
+
+  /** "Continue · Level 28 · Hard", the levels count and the daily puzzle card. */
+  function renderHome() {
+    const p = campaignPack();
+    const done = p.completed.length;
+    const allDone = done >= p.total;
+    const tutorial = p.next <= p.tutorials;
+    const label = p.labels?.[p.next - 1];
+    $('continueTitle').textContent = t(allDone ? 'home.allDone' : done === 0 ? 'home.start' : 'home.continue');
+    $('continueSub').textContent = allDone
+      ? ''
+      : [t('aria.level', { tutorial, n: p.next }), !tutorial && label ? t(`diff.${label}`) : null].filter(Boolean).join(' · ');
+    $('levelsSub').textContent = t('levels.summary', { done, total: p.total });
+    renderDailyCard();
+  }
+
+  function renderDailyCard() {
+    const card = $('dailyCard');
+    const today = todayPuzzle();
+    card.hidden = !today; // also while the very first puzzle is still being made
+    if (!today) return;
+    const special = i18n.special(today.special);
+    card.classList.toggle('solved', today.solved);
+    // 新 "new" while today's puzzle waits, 済 "done" once it's solved.
+    $('dailyCardSeal').textContent = today.solved ? '済' : '新';
+    $('dailyCardDay').textContent = Number(today.date.slice(8));
+    $('dailyCardMonth').textContent = `${fmt(today.date, { weekday: 'long' })} · ${fmt(today.date, { month: 'long' })}`;
+    const meta = [];
+    if (special) meta.push(special.name);
+    if (today.solved) meta.push(t('home.solvedToday', { when: nextPuzzleAt() }));
+    else meta.push([`${today.size} × ${today.size}`, today.label && t(`diff.${today.label}`)].filter(Boolean).join(' · ') + '.');
+    $('dailyCardMeta').textContent = meta.join(' ');
+    // The streak as a tag from two days in a row, also while today's puzzle is still open.
+    const streak = $('dailyCardStreak');
+    streak.hidden = state.daily.streak < 2;
+    streak.textContent = t('home.streak', { n: state.daily.streak });
+    streak.setAttribute('aria-label', t('daily.streakShort', { n: state.daily.streak }));
+    $('btnDailyPlay').textContent = today.solved ? t('home.playEarlier') : t('cal.play');
+    $('btnDailyCalendar').hidden = today.solved;
+  }
+
+  /** The how-to-play sheet. From the game it's the settings, with the rules below them. */
+  function openSheet(fromGame) {
+    el.rulesSheet.classList.toggle('settings-first', fromGame);
+    titleSheet();
+    if (!el.rulesSheet.open) el.rulesSheet.showModal();
+  }
+  function titleSheet() {
+    $('rulesTitle').textContent = t(el.rulesSheet.classList.contains('settings-first') ? 'settings' : 'rules.title');
+  }
+
+  $('btnContinue').addEventListener('click', () => {
+    const p = campaignPack();
+    if (p.completed.length >= p.total) openLevels();
+    else continueCampaign();
+  });
+  $('btnHomeLevels').addEventListener('click', () => openLevels());
+  $('btnHomeRules').addEventListener('click', () => openSheet(false));
+  $('btnDailyPlay').addEventListener('click', () => {
+    const today = todayPuzzle();
+    if (today && !today.solved) loadLevel('daily', today.id);
+    else showDaily();
+  });
+  $('btnDailyCalendar').addEventListener('click', showDaily);
+
   // ---------------------------------------------------------------- levels
 
   const currentPack = () => packById(state.packId);
@@ -777,6 +883,7 @@
       state.busy = false;
       localStorage.setItem('gh.pack', level.pack);
       if (!isDaily(level.pack)) state.campaignPackId = level.pack;
+      enterGame();
       renderHeader();
       drawBoard();
       restart();
@@ -909,9 +1016,30 @@
   const fmt = (iso, options) => new Date(`${iso}T00:00:00Z`).toLocaleDateString(i18n.locale, { timeZone: 'UTC', ...options });
   const addDays = (iso, n) => { const d = new Date(`${iso}T00:00:00Z`); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
 
+  /**
+   * When the next daily puzzle arrives, in the player's own time. The day changes at midnight
+   * Dutch time for everyone (Daily/DailyPuzzles.cs), so that's "at midnight" in the Netherlands,
+   * "at 18:00" in New York and "tomorrow at 08:00" in Tokyo.
+   */
+  function nextPuzzleAt() {
+    // Midnight in Amsterdam at the start of tomorrow: try that moment as if it were UTC, see what
+    // the clock in Amsterdam says then, and shift by the difference.
+    const [y, m, d] = state.daily.today.split('-').map(Number);
+    const guess = Date.UTC(y, m - 1, d + 1);
+    const parts = Object.fromEntries(new Intl.DateTimeFormat('en-GB', {
+      timeZone: 'Europe/Amsterdam', hourCycle: 'h23', year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: 'numeric',
+    }).formatToParts(guess).map((p) => [p.type, Number(p.value)]));
+    const amsterdamWall = Date.UTC(parts.year, parts.month - 1, parts.day, parts.hour, parts.minute);
+    const at = new Date(guess - (amsterdamWall - guess));
+
+    if (at.getHours() === 0 && at.getMinutes() === 0) return t('next.midnight');
+    const time = at.toLocaleTimeString(i18n.locale, { hour: '2-digit', minute: '2-digit' });
+    const tomorrow = at.toDateString() !== new Date().toDateString();
+    return t(tomorrow ? 'next.tomorrow' : 'next.at', { time });
+  }
+
   async function refreshDaily() {
     try { state.daily = await api.daily(); } catch { /* keep what we have */ }
-    el.btnDaily.hidden = !state.daily;
   }
 
   /** The Daily button: always the calendar, with "Play today's puzzle" on top while it's open. */
@@ -927,7 +1055,7 @@
     const today = todayPuzzle();
     const standing = state.daily.standing; // how the time compares, from the server
     let text = isToday
-      ? t('daily.doneToday')
+      ? t('daily.doneToday', { when: nextPuzzleAt() })
       : t('daily.doneDay', { date: fmt(iso, { weekday: 'long', day: 'numeric', month: 'long' }) });
     if (standing) {
       text = sentences(text, standing.fasterThan != null
@@ -1196,8 +1324,9 @@
   let hintTimer = 0;
   function say(text) {
     clearTimeout(hintTimer);
-    el.hint.textContent = text;
-    if (text) hintTimer = setTimeout(() => (el.hint.textContent = ''), 3200);
+    const target = onHome() ? $('homeNote') : el.hint;
+    target.textContent = text;
+    if (text) hintTimer = setTimeout(() => (target.textContent = ''), 3200);
   }
 
   // ---------------------------------------------------------------- wiring
@@ -1206,9 +1335,9 @@
   el.btnRestart.addEventListener('click', restartByPlayer);
   el.btnShare.addEventListener('click', share);
   $('btnLevels').addEventListener('click', () => openLevels());
-  el.btnDaily.addEventListener('click', showDaily);
   el.btnVerdictLevels.addEventListener('click', () => (isDaily() ? openDaily() : openLevels()));
-  $('btnRules').addEventListener('click', () => el.rulesSheet.showModal());
+  $('btnHome').addEventListener('click', goHome);
+  $('btnSettings').addEventListener('click', () => openSheet(true));
   el.btnNext.addEventListener('click', () => {
     const action = el.btnNext.dataset.action;
     if (action === 'next') loadLevel(state.packId, state.levelId + 1);
@@ -1228,14 +1357,15 @@
 
   document.addEventListener('keydown', (e) => {
     if (document.querySelector('dialog[open]') || e.altKey || e.metaKey) return;
-    if (e.ctrlKey) return;
+    if (e.ctrlKey || !state.progress) return;
     const k = e.key.length === 1 ? e.key.toLowerCase() : e.key;
 
-    if (KEY_DIRS[k]) { e.preventDefault(); step(KEY_DIRS[k]); }
+    if (k === 'l') openLevels();
+    else if (k === '?' || k === 'h') openSheet(!onHome());
+    else if (onHome()) { if (k === 't' && hasDaily()) showDaily(); }
+    else if (KEY_DIRS[k]) { e.preventDefault(); step(KEY_DIRS[k]); }
     else if (k === 'r') restartByPlayer();
-    else if (k === 'l') openLevels();
-    else if (k === 't' && state.daily) showDaily();
-    else if (k === '?' || k === 'h') el.rulesSheet.showModal();
+    else if (k === 'Escape' || k === 'Backspace') goHome();
     else if (k === 'Enter' && !el.verdict.hidden && !el.btnNext.hidden && document.activeElement !== el.btnNext) el.btnNext.click();
   });
 
@@ -1249,6 +1379,7 @@
     // The service worker makes the game installable and lets opened levels load offline.
     if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
 
+    showScreen('home');
     try {
       // The daily puzzle is optional: if it can't be loaded, the campaign still works.
       [state.progress, state.daily] = await Promise.all([api.progress(), api.daily().catch(() => null)]);
@@ -1257,15 +1388,12 @@
       say(t('offline'));
       return;
     }
-    el.btnDaily.hidden = !state.daily; // also while the very first puzzle is still being made
 
-    // Continue where the player left off: today's daily puzzle if that's what they played last
-    // and it's still open, otherwise the campaign at the furthest unlocked level.
+    // Always the home screen first: today's puzzle, and "Continue" where the player left off.
     // New players start at tutorial 1, which explains the rules on the board itself.
-    const today = todayPuzzle();
-    const pack = packById(localStorage.getItem('gh.pack')) || state.progress.packs[0];
-    if (isDaily(localStorage.getItem('gh.pack')) && today && !today.solved) await loadLevel('daily', today.id);
-    else await loadLevel(pack.id, pack.next);
+    history.replaceState({ screen: 'home' }, '');
+    showScreen('home');
+    renderHome();
     openLinkedCode();
     window.addEventListener('hashchange', openLinkedCode); // a link opened in a tab that's already here
   })();

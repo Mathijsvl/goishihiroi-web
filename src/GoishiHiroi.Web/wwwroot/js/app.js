@@ -522,6 +522,17 @@
   }
 
   /** Opened from a "move progress" link (…/#code=K7M4QX): offer to load it. */
+  /**
+   * Opened at /daily/2026-12-24 (or /daily for today): straight to that puzzle, with home behind
+   * it so Back goes there. A day that isn't out yet, or doesn't exist, stays on home and says so.
+   */
+  async function openLinkedDay(iso, asToday) {
+    const day = state.daily?.days.find((d) => d.date === iso);
+    if (!day) return say(t(!state.daily?.days.length ? 'daily.making' : iso > state.daily.today ? 'daily.notYet' : 'daily.unknown'));
+    if (asToday) history.replaceState(history.state, '', '/daily'); // keeps the /daily address for today's puzzle
+    await loadLevel('daily', day.id);
+  }
+
   function openLinkedCode() {
     const linked = location.hash.match(/^#code=([A-Za-z0-9]{6})$/)?.[1];
     if (!linked) return;
@@ -870,6 +881,7 @@
 
   async function showHome() {
     showScreen('home');
+    showAddress();
     renderHome();
     await refreshDaily(); // a new day may have started while playing
     renderHome();
@@ -877,9 +889,28 @@
 
   window.addEventListener('popstate', (e) => {
     for (const d of document.querySelectorAll('dialog[open]')) d.close();
-    if (e.state?.screen === 'game' && state.level) showScreen('game');
+    if (e.state?.screen === 'game' && state.level) {
+      showScreen('game');
+      showAddress(); // a level picked on the levels or calendar page while the game was open
+    }
     else showHome();
   });
+
+  /**
+   * The address bar follows the game: a daily puzzle has its own address (/daily/2026-12-26,
+   * to share or bookmark), everything else is the home page's. Opened as /daily, today's puzzle
+   * keeps that address, so a bookmark of /daily always gives the puzzle of the day.
+   */
+  function addressFor(level) {
+    if (!level || !isDaily(level.pack)) return '/';
+    const iso = isoFromId(level.id);
+    return iso === state.daily?.today && location.pathname.replace(/\/$/, '') === '/daily' ? '/daily' : `/daily/${iso}`;
+  }
+
+  function showAddress() {
+    const path = onHome() ? '/' : addressFor(state.level);
+    if (location.pathname !== path) history.replaceState(history.state, '', path + location.hash);
+  }
 
   /** "Continue · Level 28 · Hard", the levels count and the daily puzzle card. */
   function renderHome() {
@@ -968,6 +999,7 @@
       localStorage.setItem('gh.pack', level.pack);
       if (!isDaily(level.pack)) state.campaignPackId = level.pack;
       enterGame();
+      showAddress();
       renderHeader();
       drawBoard();
       restart();
@@ -1174,7 +1206,7 @@
    * The text to share after a daily puzzle, e.g.
    *   Goishi Hiroi · 24 Dec 聖
    *   ✓ 1:42 · faster than 62% · 🔥 5 days
-   *   https://www.goishihiroi.com
+   *   https://www.goishihiroi.com/daily/2026-12-24
    */
   function shareResult(iso, standing, special) {
     const head = t('share.head', { date: fmt(iso, { day: 'numeric', month: 'short' }) }) + (special ? ` ${special.kanji}` : '');
@@ -1182,7 +1214,7 @@
     if (standing?.hinted) parts.push(t('share.hinted'));
     else if (standing?.fasterThan != null) parts.push(t('share.faster', { p: standing.fasterThan }));
     if (state.daily.streak > 1) parts.push(t('share.streak', { n: state.daily.streak }));
-    return `${head}\n${parts.join(' · ')}\nhttps://www.goishihiroi.com`;
+    return `${head}\n${parts.join(' · ')}\nhttps://www.goishihiroi.com/daily/${iso}`;
   }
 
   let shareText = null;
@@ -1480,10 +1512,12 @@
 
     // Always the home screen first: today's puzzle, and "Continue" where the player left off.
     // New players start at tutorial 1, which explains the rules on the board itself.
-    history.replaceState({ screen: 'home' }, '');
+    const linkedDay = location.pathname.match(/^\/daily(?:\/(\d{4}-\d{2}-\d{2}))?\/?$/i);
+    history.replaceState({ screen: 'home' }, '', linkedDay ? '/' : location.pathname + location.search + location.hash);
     showScreen('home');
     renderHome();
     openLinkedCode();
+    if (linkedDay) openLinkedDay(linkedDay[1] || state.daily?.today, !linkedDay[1]);
     window.addEventListener('hashchange', openLinkedCode); // a link opened in a tab that's already here
   })();
 })();

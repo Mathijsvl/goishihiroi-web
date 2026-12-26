@@ -84,6 +84,7 @@
       'action.today': 'Today’s puzzle',
       'action.backTutorial': 'Back to tutorial {n}', 'action.backLevel': 'Back to level {n}',
 
+      'daily.notYet': 'That daily puzzle isn’t out yet.', 'daily.unknown': 'There’s no daily puzzle for that day.',
       'daily.title': 'Daily puzzle',
       'cal.prev': 'Previous month', 'cal.next': 'Next month',
       'cal.play': 'Play', 'cal.again': 'Play again', 'cal.today': 'Play today’s puzzle',
@@ -182,6 +183,7 @@
       'action.today': 'Puzzel van vandaag',
       'action.backTutorial': 'Terug naar uitleg {n}', 'action.backLevel': 'Terug naar level {n}',
 
+      'daily.notYet': 'Die dagpuzzel is er nog niet.', 'daily.unknown': 'Voor die dag is er geen dagpuzzel.',
       'daily.title': 'Dagpuzzel',
       'cal.prev': 'Vorige maand', 'cal.next': 'Volgende maand',
       'cal.play': 'Spelen', 'cal.again': 'Nog een keer', 'cal.today': 'Speel de puzzel van vandaag',

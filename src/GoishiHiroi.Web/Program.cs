@@ -191,7 +191,6 @@ var api = app.MapGroup("/api").RequireRateLimiting("api");
 // POST /api/packs/{pack}/levels/{id}/solve    → checks the moves; on success records progress
 // POST /api/packs/{pack}/levels/{id}/attempt  → a failed attempt (stuck or restarted), for the statistics
 // GET  /api/daily                             → the daily puzzles up to today, with the player's solved days
-// GET  /api/daily/today                       → today's board, for the Reddit bot
 // POST /api/packs/{pack}/levels/{id}/hint     → a starting stone from which the board can be cleared
 // POST /api/transfer                          → a code to move this browser's progress to another device
 // POST /api/transfer/redeem                   → merges the progress behind a code into this browser's
@@ -209,16 +208,6 @@ api.MapGet("/progress", (HttpContext http, IProgressStore store, LevelCatalog ca
 
 api.MapGet("/daily", (HttpContext http, IProgressStore store, DailyPuzzles daily, DevMode dev) =>
     Results.Ok(ToDailyDto(store.Load(http), daily, dev.IsOn(http))));
-
-// Today's puzzle for the Reddit bot (tools/reddit-bot): the board and what it is, nothing about
-// any player. Not counted in the statistics, and no cookie.
-api.MapGet("/daily/today", (DailyPuzzles daily) =>
-{
-    var today = daily.Today;
-    if (daily.Get(today) is not { } level) return Results.NotFound();
-    return Results.Ok(new TodayDto(today.ToString("yyyy-MM-dd"), level.Size, level.Label,
-        level.Stones.Select(s => new[] { s.X, s.Y }).ToArray(), SpecialDays.For(today)));
-});
 
 api.MapGet("/packs/{packId}/levels/{id:int}", (string packId, int id, HttpContext http, IProgressStore store, LevelCatalog catalog, DailyPuzzles daily, IPlayEvents events, DevMode dev) =>
 {
@@ -385,7 +374,6 @@ record DailyDto(string Today, int Streak, DayDto[] Days, Standing? Standing = nu
 // Special: a holiday or fun date (name, kanji, note, greeting), or null on an ordinary day.
 record DayDto(int Id, string Date, int Size, string? Label, bool Solved, SpecialDay? Special);
 record LevelDto(string Pack, int Id, int Size, int[][] Stones, string? Tip, string? Label);
-record TodayDto(string Date, int Size, string? Label, int[][] Stones, SpecialDay? Special);
 record SolveRequest(int[][]? Moves, int? ElapsedMs = null);
 record AttemptRequest(string? Outcome, int Moves, int? ElapsedMs);
 record HostRedirect(string From, string To);

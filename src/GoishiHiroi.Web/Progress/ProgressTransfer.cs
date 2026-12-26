@@ -32,13 +32,16 @@ public sealed class ProgressTransfer(TimeProvider time)
 
         while (true)
         {
-            var code = string.Create(Length, 0, (span, _) =>
-            {
-                for (var i = 0; i < span.Length; i++) span[i] = Chars[RandomNumberGenerator.GetInt32(Chars.Length)];
-            });
+            var code = NewCode();
             if (_open.TryAdd(code, (progress, now + Lifetime))) return code;
         }
     }
+
+    /// <summary>A random code (also used for <see cref="RecoveryCodes"/>).</summary>
+    public static string NewCode() => string.Create(Length, 0, (span, _) =>
+    {
+        for (var i = 0; i < span.Length; i++) span[i] = Chars[RandomNumberGenerator.GetInt32(Chars.Length)];
+    });
 
     /// <summary>The progress for a code, once: null when it's unknown, used or expired.</summary>
     public PlayerProgress? Redeem(string? typed)

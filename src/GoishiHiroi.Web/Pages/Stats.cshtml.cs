@@ -12,7 +12,8 @@ namespace GoishiHiroi.Web.Pages;
 
 /// <summary>The private statistics page (/stats). Access is checked by <see cref="StatsPassword"/>.</summary>
 public sealed class StatsModel(
-    IServiceProvider services, LevelCatalog catalog, DailyPuzzles daily, DevMode devMode, IProgressStore progress, ILogger<StatsModel> log)
+    IServiceProvider services, LevelCatalog catalog, DailyPuzzles daily, DevMode devMode, IProgressStore progress, RecoveryCodes recovery,
+    ILogger<StatsModel> log)
     : PageModel
 {
     public StatsReport? Report { get; private set; }
@@ -25,6 +26,15 @@ public sealed class StatsModel(
 
     /// <summary>What the last dev mode button did.</summary>
     public string? DevMessage { get; private set; }
+
+    /// <summary>The recovery code just made, to show once.</summary>
+    public RecoveryCode? Recovery { get; private set; }
+
+    /// <summary>Why no recovery code could be made.</summary>
+    public string? RecoveryProblem { get; private set; }
+
+    /// <summary>Levels in the campaign, for the recovery form.</summary>
+    public int LevelCount => catalog.Packs[0].Count;
 
     public async Task OnGetAsync(string? dev, int? removed, CancellationToken ct)
     {
@@ -88,6 +98,31 @@ public sealed class StatsModel(
             }
         }
         return RedirectToPage(new { dev = "on", removed });
+    }
+
+    /// <summary>
+    /// A code that gives a player their levels back: they continue on <paramref name="level"/>,
+    /// so every level before it counts as cleared. Shown on this page, not in the address.
+    /// </summary>
+    public async Task OnPostRecoveryAsync(int level, CancellationToken ct)
+    {
+        var pack = catalog.Packs[0];
+        if (level < 2 || level > pack.Count + 1)
+            RecoveryProblem = $"Pick a level from 2 to {pack.Count + 1} ({pack.Count + 1} means every level cleared).";
+        else
+        {
+            try
+            {
+                Recovery = await recovery.CreateAsync(pack.Id, level - 1, ct);
+                if (Recovery is null) RecoveryProblem = "Recovery codes need the database, and none is configured.";
+            }
+            catch (Exception ex) when (!ct.IsCancellationRequested)
+            {
+                log.LogWarning(ex, "Couldn't make a recovery code.");
+                RecoveryProblem = $"Couldn't save the code in the database: {ex.GetBaseException().Message}";
+            }
+        }
+        await OnGetAsync(null, null, ct);
     }
 
     public IActionResult OnPostDevOff()

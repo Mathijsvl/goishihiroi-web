@@ -65,7 +65,8 @@
       <p class="hint">
         <b>Reached</b>: players who opened the level. <b>Cleared</b>: of those, how many solved it.
         <b>Fails</b>: average stuck or restarted attempts before the first clear.
-        <b>Time</b>: typical time to the first clear. <b>Here now</b>: players for whom this is the furthest level,
+        <b>Time</b>: typical time to the first clear. <b>Hints</b>: players who asked for a hint (a starting stone).
+        <b>Here now</b>: players for whom this is the furthest level,
         of which <b>stopped</b> haven't played for 7 days.
       </p>
       <div class="table-scroll">
@@ -74,7 +75,7 @@
           <tr>
             <th class="num">#</th><th>Board</th><th>Label</th>
             <th class="num">Reached</th><th></th><th class="num">Cleared</th>
-            <th class="num">Fails</th><th class="num">Time</th>
+            <th class="num">Fails</th><th class="num">Time</th><th class="num">Hints</th>
             <th class="num">Here now</th><th class="num">Stopped</th>
           </tr>
         </thead>
@@ -91,6 +92,7 @@
             <td class="num">@l.Solved <small>@Pct(l.SolveRate)</small></td>
             <td class="num">@(l.FailsPerSolver?.ToString("0.0", CultureInfo.InvariantCulture) ?? "–")</td>
             <td class="num">@Time(l.MedianSeconds)</td>
+            <td class="num">@(l.Hinted == 0 ? "" : l.Hinted) <small>@(l.Hinted == 0 ? "" : Pct(l.HintRate))</small></td>
             <td class="num">@(l.AtLevel == 0 ? "" : l.AtLevel)</td>
             <td class="num">@(l.StoppedHere == 0 ? "" : l.StoppedHere)</td>
           </tr>
@@ -113,7 +115,7 @@
             <tr>
               <th>Day</th><th>Board</th><th>Label</th><th class="num">Score</th>
               <th class="num">Reached</th><th></th><th class="num">Cleared</th>
-              <th class="num">Fails</th><th class="num">Time</th>
+              <th class="num">Fails</th><th class="num">Time</th><th class="num">Hints</th>
             </tr>
           </thead>
           <tbody>
@@ -130,6 +132,7 @@
               <td class="num">@d.Solved <small>@Pct(d.SolveRate)</small></td>
               <td class="num">@(d.FailsPerSolver?.ToString("0.0", CultureInfo.InvariantCulture) ?? "–")</td>
               <td class="num">@Time(d.MedianSeconds)</td>
+              <td class="num">@(d.Hinted == 0 ? "" : d.Hinted) <small>@(d.Hinted == 0 ? "" : Pct(d.HintRate))</small></td>
             </tr>
           }
           </tbody>

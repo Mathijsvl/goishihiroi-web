@@ -35,6 +35,7 @@
     progress: () => api.get('/api/progress'),
     daily: () => api.get('/api/daily'),
     level: (pack, id) => api.get(`/api/packs/${encodeURIComponent(pack)}/levels/${id}`),
+    hint: (pack, id) => api.post(`/api/packs/${encodeURIComponent(pack)}/levels/${id}/hint`, {}),
     transfer: () => api.post('/api/transfer', {}),
     redeem: (code) => api.post('/api/transfer/redeem', { code }),
     solve: (pack, id, moves, elapsedMs) =>
@@ -104,6 +105,9 @@
     lastDir: null,
     finished: false,
     busy: false,
+    tries: 0,         // restarts and dead ends on this level since it was opened
+    hint: null,       // {x,y}: the starting stone from a hint, once asked for
+    offered: false,   // the "Stuck? A hint…" line was shown on this level
   };
 
   // ---------------------------------------------------------------- dom
@@ -124,6 +128,7 @@
     verdictText: $('verdictText'),
     btnNext: $('btnNext'),
     btnRestart: $('btnRestart'),
+    btnHint: $('btnHint'),
     btnVerdictLevels: $('btnVerdictLevels'),
     boardKanji: $('boardKanji'),
     levelsTitle: $('levelsTitle'),
@@ -213,8 +218,12 @@
     }
     for (const m of state.moves.slice(0, -1)) svg('circle', { class: 'trail-dot', cx: m.x, cy: m.y, r: 0.07 }, layers.trail);
 
-    // current position
+    // current position, or before the first move the stone from a hint
     layers.here.replaceChildren();
+    if (!state.here && state.hint && !state.finished) {
+      svg('circle', { class: 'hint-glow', cx: state.hint.x, cy: state.hint.y, r: 0.5 }, layers.here);
+      svg('circle', { class: 'hint-ring', cx: state.hint.x, cy: state.hint.y, r: 0.56 }, layers.here);
+    }
     if (state.here) {
       svg('circle', { class: 'here-pulse', cx: state.here.x, cy: state.here.y, r: 0.34 }, layers.here);
       svg('circle', { class: 'here', cx: state.here.x, cy: state.here.y, r: 0.2 }, layers.here);
@@ -224,6 +233,7 @@
     const left = state.remaining.size;
     el.stonesLeft.innerHTML = left === 0 ? t('stones.done') : t('stones.left', { n: left });
     el.btnRestart.disabled = state.moves.length === 0 || state.busy;
+    renderHintButton();
   }
 
   // ---------------------------------------------------------------- sound & vibration
@@ -602,8 +612,10 @@
 
   /** Restart chosen by the player in the middle of an attempt: counts as a failed attempt. */
   function restartByPlayer() {
-    if (!state.busy && !state.finished && state.moves.length > 0)
+    if (!state.busy && !state.finished && state.moves.length > 0) {
       api.attempt(state.packId, state.levelId, 'restart', state.moves.length, elapsedMs());
+      tried();
+    }
     restart();
   }
 
@@ -616,7 +628,7 @@
     state.finished = false;
     el.board.classList.remove('solved', 'replaying');
     hideVerdict();
-    say('');
+    say(timeToOfferHint() ? t('hint.offer') : '');
     refresh();
   }
 
@@ -624,12 +636,56 @@
     state.finished = true;
     sound.stuck();
     api.attempt(state.packId, state.levelId, 'stuck', state.moves.length, elapsedMs());
+    tried();
     showVerdict({
       stuck: true,
       title: t('stuck.title'),
       text: t('stuck.text', { n: state.remaining.size }),
       action: 'restart',
     });
+  }
+
+  // ---------------------------------------------------------------- hints
+
+  // A hint is a starting stone from which the board can be cleared, worked out by the server.
+  // The button is always there (not in the tutorial, which teaches), but quiet: after three
+  // restarts or dead ends on the same level it lights up and says so once. Getting stuck is part
+  // of the puzzle; after three tries the frustration starts to win, and that's when to offer help.
+  const HINT_AFTER = 3;
+
+  const isTutorialLevel = () => !!state.tip;
+
+  function tried() {
+    state.tries++;
+    renderHintButton();
+  }
+
+  /** True once, on the restart after the third try: the moment to say a hint is there. */
+  function timeToOfferHint() {
+    if (state.offered || state.hint || state.tries < HINT_AFTER || isTutorialLevel()) return false;
+    state.offered = true;
+    return true;
+  }
+
+  function renderHintButton() {
+    el.btnHint.hidden = isTutorialLevel();
+    el.btnHint.classList.toggle('nudge', state.tries >= HINT_AFTER && !state.hint);
+  }
+
+  async function showHint() {
+    if (state.busy || isTutorialLevel()) return;
+    if (!state.hint) {
+      try {
+        state.hint = await api.hint(state.packId, state.levelId);
+      } catch {
+        return say(t('offline'));
+      }
+    }
+    // A start hint means nothing halfway along a path: back to the full board first.
+    if (state.moves.length > 0 && !state.finished) restartByPlayer();
+    else if (state.finished) restart();
+    refresh();
+    say(t('hint.startHere'));
   }
 
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -778,8 +834,33 @@
 
   function enterGame() {
     if (!onHome()) return;
-    history.pushState({ screen: 'game' }, '');
+    // Picked on the levels or calendar page: the game takes that page's place in the history,
+    // so Back from the game goes straight home.
+    if (history.state?.page) history.replaceState({ screen: 'game' }, '');
+    else history.pushState({ screen: 'game' }, '');
     showScreen('game');
+  }
+
+  // The levels and calendar pages each get a step in the history, like the game, so the phone's
+  // Back button (or swipe) closes them instead of leaving the site.
+  let pageToGame = false;
+
+  function openPage(dialog) {
+    if (dialog.open) return;
+    history.pushState({ screen: onHome() ? 'home' : 'game', page: dialog.id }, '');
+    dialog.showModal();
+  }
+
+  /** Closes a page because a level was picked on it: on home its history step becomes the game's. */
+  function closePageForGame(dialog) {
+    pageToGame = onHome();
+    dialog.close();
+    pageToGame = false;
+  }
+
+  function pageClosed(dialog) {
+    if (history.state?.page !== dialog.id || pageToGame) return; // already gone back, or the game takes its place
+    history.back();
   }
 
   function goHome() {
@@ -879,6 +960,9 @@
       state.tip = level.tip || null;
       state.stones = level.stones.map(([x, y]) => ({ x, y }));
       state.openedAt = performance.now();
+      state.tries = 0;
+      state.offered = false;
+      state.hint = null;
       state.level = level;
       state.busy = false;
       localStorage.setItem('gh.pack', level.pack);
@@ -962,7 +1046,7 @@
       const label = p.labels[i - 1];
       b.setAttribute('aria-label', `${t('aria.level', { tutorial: i <= p.tutorials, n: i })}${label && i > p.tutorials ? `, ${t(`diff.${label}`)}` : ''}${status === 'done' ? t('aria.cleared') : status === 'locked' ? t('aria.locked') : ''}`);
       b.addEventListener('click', () => {
-        el.levelsSheet.close();
+        closePageForGame(el.levelsSheet);
         loadLevel(p.id, i);
       });
       li.appendChild(b);
@@ -975,7 +1059,7 @@
       }
       el.levelGrid.appendChild(li);
     }
-    if (!el.levelsSheet.open) el.levelsSheet.showModal();
+    openPage(el.levelsSheet);
     el.levelGrid.querySelector('.current button, .open button')?.focus();
   }
 
@@ -1057,7 +1141,8 @@
     let text = isToday
       ? t('daily.doneToday', { when: nextPuzzleAt() })
       : t('daily.doneDay', { date: fmt(iso, { weekday: 'long', day: 'numeric', month: 'long' }) });
-    if (standing) {
+    if (standing?.hinted) text = sentences(text, t('standing.hinted'));
+    else if (standing) {
       text = sentences(text, standing.fasterThan != null
         ? t('standing.faster', { p: standing.fasterThan })
         : standing.players <= 1 ? t('standing.first') : t('standing.early', { n: standing.players }));
@@ -1094,7 +1179,8 @@
   function shareResult(iso, standing, special) {
     const head = t('share.head', { date: fmt(iso, { day: 'numeric', month: 'short' }) }) + (special ? ` ${special.kanji}` : '');
     const parts = [`✓ ${clock(state.solveMs)}`];
-    if (standing?.fasterThan != null) parts.push(t('share.faster', { p: standing.fasterThan }));
+    if (standing?.hinted) parts.push(t('share.hinted'));
+    else if (standing?.fasterThan != null) parts.push(t('share.faster', { p: standing.fasterThan }));
     if (state.daily.streak > 1) parts.push(t('share.streak', { n: state.daily.streak }));
     return `${head}\n${parts.join(' · ')}\nhttps://www.goishihiroi.com`;
   }
@@ -1150,7 +1236,7 @@
     cal.month = monthOf(cal.selected);
     $('dailyStreak').textContent = d.streak > 1 ? t('daily.streakShort', { n: d.streak }) : '';
     renderMonth();
-    if (!cal.sheet.open) cal.sheet.showModal();
+    openPage(cal.sheet);
     $('btnPlayDay').focus();
   }
 
@@ -1245,7 +1331,7 @@
   function playSelected() {
     const day = state.daily.days.find((x) => x.date === cal.selected);
     if (!day) return;
-    cal.sheet.close();
+    closePageForGame(cal.sheet);
     loadLevel('daily', day.id);
   }
 
@@ -1335,6 +1421,7 @@
   el.btnRestart.addEventListener('click', restartByPlayer);
   el.btnShare.addEventListener('click', share);
   $('btnLevels').addEventListener('click', () => openLevels());
+  el.btnHint.addEventListener('click', showHint);
   el.btnVerdictLevels.addEventListener('click', () => (isDaily() ? openDaily() : openLevels()));
   $('btnHome').addEventListener('click', goHome);
   $('btnSettings').addEventListener('click', () => openSheet(true));
@@ -1352,6 +1439,7 @@
       if (e.target === dialog || e.target.closest('[data-close]')) dialog.close();
     });
   }
+  for (const dialog of [el.levelsSheet, cal.sheet]) dialog.addEventListener('close', () => pageClosed(dialog));
 
   const KEY_DIRS = { ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'left', ArrowRight: 'right', w: 'up', s: 'down', a: 'left', d: 'right' };
 
@@ -1361,10 +1449,11 @@
     const k = e.key.length === 1 ? e.key.toLowerCase() : e.key;
 
     if (k === 'l') openLevels();
-    else if (k === '?' || k === 'h') openSheet(!onHome());
+    else if (k === '?') openSheet(!onHome());
     else if (onHome()) { if (k === 't' && hasDaily()) showDaily(); }
     else if (KEY_DIRS[k]) { e.preventDefault(); step(KEY_DIRS[k]); }
     else if (k === 'r') restartByPlayer();
+    else if (k === 'h' && !el.btnHint.hidden) showHint();
     else if (k === 'Escape' || k === 'Backspace') goHome();
     else if (k === 'Enter' && !el.verdict.hidden && !el.btnNext.hidden && document.activeElement !== el.btnNext) el.btnNext.click();
   });

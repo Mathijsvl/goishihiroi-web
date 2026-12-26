@@ -35,6 +35,29 @@ public class LevelTests
     }
 
     [Theory]
+    [MemberData(nameof(AllLevels))]
+    public void The_hint_is_a_start_from_which_the_level_can_be_solved(string packId, int levelId)
+    {
+        var level = Catalog.GetPack(packId)!.Get(levelId)!;
+        var start = new Hints().Start(packId, levelId, level);
+
+        Assert.NotNull(start);
+        var solution = Solver.Solve(level, from: start);
+        Assert.NotNull(solution);
+        Assert.Equal(start, solution[0]);
+        Assert.True(Rules.IsValidSolution(level, solution));
+    }
+
+    [Fact]
+    public void Solving_from_a_cell_without_a_stone_finds_nothing()
+    {
+        var level = Catalog.Packs[0].Levels[0];
+        var empty = Enumerable.Range(0, level.Size).SelectMany(x => Enumerable.Range(0, level.Size).Select(y => new Cell(x, y)))
+            .First(c => !level.Stones.Contains(c));
+        Assert.Null(Solver.Solve(level, from: empty));
+    }
+
+    [Theory]
     [MemberData(nameof(AllPacks))]
     public void No_level_repeats_another_even_rotated_or_mirrored(string packId)
     {

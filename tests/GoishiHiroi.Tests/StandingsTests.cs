@@ -52,6 +52,32 @@ public class StandingsTests
     }
 
     [Fact]
+    public async Task A_solve_after_a_hint_is_not_compared_and_does_not_count()
+    {
+        var standings = Standings();
+        var me = Guid.NewGuid();
+        foreach (var seconds in new[] { 10, 20, 50, 60 }) await standings.SolveAsync(Day, Guid.NewGuid(), seconds * 1000, count: true);
+        standings.Hinted(Day, me);
+
+        var mine = await standings.SolveAsync(Day, me, 5_000, count: true);
+        Assert.True(mine.Hinted);
+        Assert.Null(mine.FasterThan);
+
+        var next = await standings.SolveAsync(Day, Guid.NewGuid(), 15_000, count: true);
+        Assert.Equal(75, next.FasterThan); // 3 of the 4 others; my hinted 5 s isn't among them
+    }
+
+    [Fact]
+    public async Task A_hint_on_another_day_changes_nothing()
+    {
+        var standings = Standings();
+        var me = Guid.NewGuid();
+        standings.Hinted(Day.AddDays(-1), me);
+        var s = await standings.SolveAsync(Day, me, 60_000, count: true);
+        Assert.False(s.Hinted);
+    }
+
+    [Fact]
     public async Task Dev_mode_solves_are_not_counted()
     {
         var standings = Standings();

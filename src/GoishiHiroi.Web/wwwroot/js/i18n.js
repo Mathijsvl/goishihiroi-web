@@ -16,7 +16,7 @@
   const STRINGS = {
     en: {
       'tagline': 'Pick up every stone.<br>Never turn back.',
-      'ctl.restart': 'Restart', 'ctl.levels': 'Levels', 'ctl.daily': 'Daily', 'ctl.rules': 'How to play',
+      'ctl.restart': 'Restart', 'ctl.levels': 'Levels', 'ctl.hint': 'Hint', 'ctl.daily': 'Daily', 'ctl.rules': 'How to play',
       'board': 'Game board', 'controls': 'Game controls',
       'install': 'Install as an app',
       'close': 'Close',
@@ -33,7 +33,7 @@
       'theme': 'Theme', 'auto': 'Auto', 'light': 'Light', 'dark': 'Dark', 'language': 'Language',
       'feedback': 'Send feedback', 'privacy': 'Privacy', 'about': 'About the game', 'about.href': '/how-to-play',
       'ios.1': 'Tap the <b>Share</b> button in Safari.', 'ios.2': 'Choose <b>Add to Home Screen</b>.',
-      'home': 'Home', 'done': 'Done',
+      'home': 'Home', 'done': 'Done', 'back': 'Back',
       'home.continue': 'Continue', 'home.start': 'Start playing', 'home.allDone': 'All levels cleared',
       'home.earlier': 'Earlier puzzles', 'home.playEarlier': 'Play an earlier puzzle',
       'home.new': 'New', 'home.solved': '✓ Solved', 'home.streak': '🔥 {n} days', 'home.solvedToday': 'Well done. A new puzzle arrives {when}.',
@@ -53,6 +53,8 @@
       'transfer.tooMany': 'Too many tries. Wait a minute and try again.',
 
       'hint.begin': 'Tap any stone to begin.',
+      'hint.offer': 'Stuck? A hint shows a good first stone.',
+      'hint.startHere': 'Start on the marked stone.',
       'hint.noTurnBack': 'You can’t turn back.',
       'hint.noStone': 'No stone that way.',
       'hint.diagonal': 'Only straight lines, no diagonals.',
@@ -93,11 +95,12 @@
       'daily.streakShort': ({ n }) => `${n} days in a row`,
       'daily.making': 'Today’s puzzle is being made. Try again in a minute.',
       'standing.faster': 'Faster than {p}% of the players who solved it.',
+      'standing.hinted': 'Solved with a hint, so this time isn’t compared with others.',
       'standing.first': 'You’re the first to solve it.',
       'standing.early': 'You’re one of the first {n} to solve it.',
       'share': 'Share result', 'shared': 'Copied. Paste it anywhere.',
       'share.head': 'Goishi Hiroi · {date}',
-      'share.faster': 'faster than {p}%',
+      'share.faster': 'faster than {p}%', 'share.hinted': 'with a hint',
       'share.streak': ({ n }) => `🔥 ${n} days`,
 
       'aria.level': ({ tutorial, n }) => `${tutorial ? 'Tutorial' : 'Level'} ${n}`,
@@ -111,7 +114,7 @@
 
     nl: {
       'tagline': 'Pak elke steen op.<br>Ga nooit terug.',
-      'ctl.restart': 'Opnieuw', 'ctl.levels': 'Levels', 'ctl.daily': 'Dagpuzzel', 'ctl.rules': 'Spelregels',
+      'ctl.restart': 'Opnieuw', 'ctl.levels': 'Levels', 'ctl.hint': 'Hint', 'ctl.daily': 'Dagpuzzel', 'ctl.rules': 'Spelregels',
       'board': 'Speelbord', 'controls': 'Spelknoppen',
       'install': 'Installeren als app',
       'close': 'Sluiten',
@@ -128,7 +131,7 @@
       'theme': 'Thema', 'auto': 'Auto', 'light': 'Licht', 'dark': 'Donker', 'language': 'Taal',
       'feedback': 'Feedback sturen', 'privacy': 'Privacy', 'about': 'Over het spel', 'about.href': '/nl/spelregels',
       'ios.1': 'Tik in Safari op de knop <b>Deel</b>.', 'ios.2': 'Kies <b>Zet op beginscherm</b>.',
-      'home': 'Beginscherm', 'done': 'Klaar',
+      'home': 'Beginscherm', 'done': 'Klaar', 'back': 'Terug',
       'home.continue': 'Verder spelen', 'home.start': 'Begin met spelen', 'home.allDone': 'Alle levels gehaald',
       'home.earlier': 'Eerdere puzzels', 'home.playEarlier': 'Speel een eerdere puzzel',
       'home.new': 'Nieuw', 'home.solved': '✓ Opgelost', 'home.streak': '🔥 {n} dagen', 'home.solvedToday': 'Goed gedaan. De volgende puzzel komt {when}.',
@@ -148,6 +151,8 @@
       'transfer.tooMany': 'Te veel pogingen. Wacht een minuut en probeer het opnieuw.',
 
       'hint.begin': 'Tik op een steen om te beginnen.',
+      'hint.offer': 'Vast? Een hint laat een goede eerste steen zien.',
+      'hint.startHere': 'Begin op de gemarkeerde steen.',
       'hint.noTurnBack': 'Je kunt niet terug.',
       'hint.noStone': 'Geen steen in die richting.',
       'hint.diagonal': 'Alleen rechte lijnen, niet schuin.',
@@ -188,11 +193,12 @@
       'daily.streakShort': ({ n }) => `${n} dagen op rij`,
       'daily.making': 'De puzzel van vandaag wordt gemaakt. Probeer het over een minuut opnieuw.',
       'standing.faster': 'Sneller dan {p}% van de spelers die hem oplosten.',
+      'standing.hinted': 'Opgelost met een hint, dus deze tijd wordt niet vergeleken.',
       'standing.first': 'Jij bent de eerste die hem oplost.',
       'standing.early': 'Je bent een van de eerste {n} die hem oplossen.',
       'share': 'Deel je resultaat', 'shared': 'Gekopieerd. Plak het waar je wilt.',
       'share.head': 'Goishi Hiroi · {date}',
-      'share.faster': 'sneller dan {p}%',
+      'share.faster': 'sneller dan {p}%', 'share.hinted': 'met een hint',
       'share.streak': ({ n }) => `🔥 ${n} dagen`,
 
       'aria.level': ({ tutorial, n }) => `${tutorial ? 'Uitleg' : 'Level'} ${n}`,

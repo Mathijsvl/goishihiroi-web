@@ -30,6 +30,7 @@ if (Environment.GetEnvironmentVariable("WEBSITE_INSTANCE_ID") is not null && azu
 
 builder.Services.AddSingleton<IProgressStore, CookieProgressStore>();
 builder.Services.AddSingleton<ProgressTransfer>();
+builder.Services.AddSingleton<Hints>();
 
 // Play statistics go to the database in connection string "Game" (Azure SQL; LocalDB when
 // developing). Without one the site works exactly the same, just without statistics.
@@ -185,6 +186,7 @@ var api = app.MapGroup("/api").RequireRateLimiting("api");
 // POST /api/packs/{pack}/levels/{id}/solve    → checks the moves; on success records progress
 // POST /api/packs/{pack}/levels/{id}/attempt  → a failed attempt (stuck or restarted), for the statistics
 // GET  /api/daily                             → the daily puzzles up to today, with the player's solved days
+// POST /api/packs/{pack}/levels/{id}/hint     → a starting stone from which the board can be cleared
 // POST /api/transfer                          → a code to move this browser's progress to another device
 // POST /api/transfer/redeem                   → merges the progress behind a code into this browser's
 //
@@ -251,6 +253,19 @@ api.MapPost("/packs/{packId}/levels/{id:int}/attempt", (string packId, int id, A
 
     events.Record(progress.PlayerId, kind.Value, pack, id, Math.Clamp(body.Moves, 0, 256), ClampElapsed(body.ElapsedMs));
     return Results.NoContent();
+});
+
+api.MapPost("/packs/{packId}/levels/{id:int}/hint", (string packId, int id, HttpContext http, IProgressStore store, LevelCatalog catalog, DailyPuzzles daily, DailyStandings standings, Hints hints, IPlayEvents events, DevMode dev) =>
+{
+    var progress = store.Load(http);
+    var (pack, level, result) = Find(packId, id, progress, catalog, daily, dev.IsOn(http));
+    if (level is null) return result;
+    if (hints.Start(pack, id, level) is not { } start) return Results.NotFound();
+
+    events.Record(progress.PlayerId, PlayEventKind.Hint, pack, id);
+    // A daily puzzle solved with a hint still counts, but its time isn't compared with others'.
+    if (pack == DailyPuzzles.PackId && DailyPuzzles.TryParseId(id, out var day)) standings.Hinted(day, progress.PlayerId);
+    return Results.Ok(new HintDto(start.X, start.Y));
 });
 
 api.MapPost("/transfer", (HttpContext http, IProgressStore store, ProgressTransfer transfer) =>
@@ -351,6 +366,7 @@ record SolveRequest(int[][]? Moves, int? ElapsedMs = null);
 record AttemptRequest(string? Outcome, int Moves, int? ElapsedMs);
 record HostRedirect(string From, string To);
 record TransferCodeDto(string Code, int ExpiresInSeconds);
+record HintDto(int X, int Y);
 record RedeemRequest(string? Code);
 // Levels and Daily: what this browser has now, after merging. Progress: as GET /progress.
 record RedeemedDto(int Levels, int Daily, ProgressDto Progress);

@@ -1,19 +1,22 @@
 namespace GoishiHiroi.Web.Game;
 
 /// <summary>
-/// Depth-first solver. Used by the tests to prove every level can be solved,
-/// and later usable for hints or for checking new levels.
+/// Depth-first solver. Used by the tests to prove every level can be solved, and for hints:
+/// the first stone of a solution is a starting stone that works.
 /// </summary>
 public static class Solver
 {
     private static readonly Direction[] Directions = [Direction.Up, Direction.Right, Direction.Down, Direction.Left];
 
-    public static IReadOnlyList<Cell>? Solve(Level level)
+    /// <summary>A winning path, or null. With <paramref name="from"/>: only paths starting on that stone.</summary>
+    public static IReadOnlyList<Cell>? Solve(Level level, Cell? from = null)
     {
         var deadEnds = new HashSet<(string, Cell, Direction)>();
 
-        foreach (var start in level.Stones)
+        IEnumerable<Cell> starts = from is { } only ? [only] : level.Stones;
+        foreach (var start in starts)
         {
+            if (!level.Stones.Contains(start)) continue;
             var remaining = new HashSet<Cell>(level.Stones);
             remaining.Remove(start);
             var path = new List<Cell> { start };

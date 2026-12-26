@@ -152,6 +152,7 @@
       <nav class="controls" aria-label="Game controls" data-i18n-aria="controls">
         <button type="button" class="ctl" id="btnRestart"><span data-i18n="ctl.restart">Restart</span><kbd>R</kbd></button>
         <button type="button" class="ctl" id="btnLevels"><span data-i18n="ctl.levels">Levels</span><kbd>L</kbd></button>
+        <button type="button" class="ctl ctl-hint" id="btnHint"><span data-i18n="ctl.hint">Hint</span><kbd>H</kbd></button>
       </nav>
 
     </main>
@@ -159,10 +160,12 @@
   <p class="dev-badge" id="devBadge" hidden title="Dev mode: everything open, not counted in the stats">DEV</p>
 
   <dialog class="sheet" id="levelsSheet" aria-labelledby="levelsTitle">
-    <div class="sheet-head">
+    <div class="sheet-head has-back">
+      <button type="button" class="icon-btn sheet-back" data-close aria-label="Back" data-i18n-aria="back">
+        <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M15 5l-7 7 7 7"/></svg>
+      </button>
       <h2 id="levelsTitle">Levels</h2>
       <p class="sheet-sub" id="levelsSummary"></p>
-      <button type="button" class="sheet-close" data-close aria-label="Close" data-i18n-aria="close">×</button>
     </div>
     <div class="pack-tabs" id="packTabs" role="tablist" aria-label="Level series" data-i18n-aria="levels.series" hidden></div>
     <ol class="level-grid" id="levelGrid"></ol>
@@ -198,9 +201,11 @@
       </svg>
       <span class="daily-hero-month" id="heroMonth" aria-hidden="true"></span>
       <span class="daily-hero-seal" id="heroSeal" aria-hidden="true" hidden>満</span>
+      <button type="button" class="icon-btn daily-back" data-close aria-label="Back" data-i18n-aria="back">
+        <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M15 5l-7 7 7 7"/></svg>
+      </button>
       <h2 id="dailyTitle" data-i18n="daily.title">Daily puzzle</h2>
       <p class="daily-streak" id="dailyStreak"></p>
-      <button type="button" class="sheet-close" data-close aria-label="Close" data-i18n-aria="close">×</button>
     </div>
     <div class="daily-body">
       <div class="month-bar">

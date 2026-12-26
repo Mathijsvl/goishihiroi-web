@@ -23,6 +23,7 @@ public sealed record DayRow(DateOnly Day, int Visits, int Players);
 /// <param name="Solved">Players who cleared it.</param>
 /// <param name="FailsPerSolver">Average failed attempts (stuck or restarted) before a player's first clear.</param>
 /// <param name="MedianSeconds">Typical time from opening the level to clearing it (first clear per player).</param>
+/// <param name="Hinted">Players who asked for a hint on this level.</param>
 /// <param name="AtLevel">Players for whom this is the furthest level they've reached right now.</param>
 /// <param name="StoppedHere">Of those, players who haven't played for 7 days or more.</param>
 public sealed record LevelRow(
@@ -33,10 +34,12 @@ public sealed record LevelRow(
     int Solved,
     double? FailsPerSolver,
     int? MedianSeconds,
+    int Hinted,
     int AtLevel,
     int StoppedHere)
 {
     public double? SolveRate => Reached == 0 ? null : (double)Solved / Reached;
+    public double? HintRate => Reached == 0 ? null : (double)Hinted / Reached;
 }
 
 /// <summary>One daily puzzle: same measures as a level. Score is the generator's difficulty score.</summary>
@@ -48,9 +51,11 @@ public sealed record DailyRow(
     int Reached,
     int Solved,
     double? FailsPerSolver,
-    int? MedianSeconds)
+    int? MedianSeconds,
+    int Hinted)
 {
     public double? SolveRate => Reached == 0 ? null : (double)Solved / Reached;
+    public double? HintRate => Reached == 0 ? null : (double)Hinted / Reached;
 }
 
 public static class StatsQueries
@@ -109,7 +114,7 @@ public static class StatsQueries
             var m = Measure(byLevel.GetValueOrDefault(level.Id) ?? []);
             var here = players.Where(p => p.Current == level.Id).ToList();
             return new LevelRow(
-                level.Id, level.Size, level.Label, m.Reached, m.Solved, m.FailsPerSolver, m.MedianSeconds,
+                level.Id, level.Size, level.Label, m.Reached, m.Solved, m.FailsPerSolver, m.MedianSeconds, m.Hinted,
                 AtLevel: here.Count,
                 StoppedHere: here.Count(p => nowUtc - p.LastSeen >= StoppedAfter));
         }).ToList();
@@ -128,7 +133,7 @@ public static class StatsQueries
             dailyRows = daily.Select(d =>
             {
                 var m = Measure(byDay.GetValueOrDefault(d.Level.Id) ?? []);
-                return new DailyRow(d.Day, d.Level.Size, d.Level.Label, d.Level.Score, m.Reached, m.Solved, m.FailsPerSolver, m.MedianSeconds);
+                return new DailyRow(d.Day, d.Level.Size, d.Level.Label, d.Level.Score, m.Reached, m.Solved, m.FailsPerSolver, m.MedianSeconds, m.Hinted);
             }).ToList();
         }
 
@@ -140,8 +145,8 @@ public static class StatsQueries
             dailyRows);
     }
 
-    /// <summary>Reached, cleared, fails before the first clear and typical time, from one level's events.</summary>
-    private static (int Reached, int Solved, double? FailsPerSolver, int? MedianSeconds) Measure(List<LevelEvent> list)
+    /// <summary>Reached, cleared, fails before the first clear, typical time and hints, from one level's events.</summary>
+    private static (int Reached, int Solved, double? FailsPerSolver, int? MedianSeconds, int Hinted) Measure(List<LevelEvent> list)
     {
         var firstSolve = list
             .Where(e => e.Kind == PlayEventKind.Solved)
@@ -155,7 +160,8 @@ public static class StatsQueries
             list.Where(e => e.Kind == PlayEventKind.LevelOpened).Select(e => e.Player).Distinct().Count(),
             firstSolve.Count,
             firstSolve.Count == 0 ? null : failsBeforeSolve.Average(),
-            Median(firstSolve.Values.Where(s => s.ElapsedMs is not null).Select(s => s.ElapsedMs!.Value / 1000)));
+            Median(firstSolve.Values.Where(s => s.ElapsedMs is not null).Select(s => s.ElapsedMs!.Value / 1000)),
+            list.Where(e => e.Kind == PlayEventKind.Hint).Select(e => e.Player).Distinct().Count());
     }
 
     private static int? Median(IEnumerable<int> values)

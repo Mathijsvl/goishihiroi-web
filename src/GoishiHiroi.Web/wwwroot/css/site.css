@@ -218,6 +218,15 @@ button { font: inherit; color: inherit; }
 .trail-dot { fill: var(--shu); opacity: .55; }
 
 .here { fill: none; stroke: var(--shu); stroke-width: .07; }
+/* The stone from a hint: a red ring that breathes, and a soft glow under the stone */
+.hint-glow { fill: var(--shu-soft); }
+.hint-ring {
+  fill: none; stroke: var(--shu); stroke-width: .07; stroke-dasharray: .18 .09;
+  transform-box: fill-box; transform-origin: center;
+  animation: hint-turn 8s linear infinite, hint-breathe 2s var(--ease) infinite;
+}
+@keyframes hint-turn { to { rotate: 360deg; } }
+@keyframes hint-breathe { 0%, 100% { scale: 1; opacity: 1; } 50% { scale: 1.08; opacity: .7; } }
 .here-pulse { fill: var(--shu-soft); transform-box: fill-box; transform-origin: center; animation: pulse 2.4s var(--ease) infinite; }
 
 @keyframes pulse { 0%, 100% { transform: scale(.85); opacity: .9; } 50% { transform: scale(1.15); opacity: .35; } }
@@ -351,6 +360,20 @@ button { font: inherit; color: inherit; }
 }
 .ctl:hover { color: var(--ink); }
 .ctl:disabled { color: var(--ink-faint); cursor: default; }
+/* The hint button after three tries on a level: red, with a dot */
+.ctl.nudge { color: var(--shu); }
+.ctl.nudge span { position: relative; }
+.ctl.nudge span::after {
+  content: "";
+  position: absolute;
+  top: -3px;
+  right: -9px;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--shu);
+  animation: pulse 2.4s var(--ease) infinite;
+}
 
 kbd {
   font: 500 10px/1 var(--sans);
@@ -395,6 +418,10 @@ kbd {
   cursor: pointer;
 }
 .sheet-close:hover { color: var(--shu); }
+
+/* Levels page: back, top left, the same as on the game page */
+.sheet-head.has-back { padding-left: 46px; }
+.sheet-back { position: absolute; left: -10px; top: -5px; }
 
 /* Grid-size tabs (only shown when there's more than one pack) */
 .pack-tabs { display: flex; gap: 6px; margin: -8px 0 20px; }
@@ -524,9 +551,10 @@ kbd {
   background-position: center bottom;
   border-bottom: 1px solid var(--rule);
 }
-.daily-hero h2 { position: absolute; left: 28px; top: 24px; margin: 0; }
-.daily-streak { position: absolute; left: 28px; top: 62px; margin: 0; font-size: 13px; color: var(--shu); }
-.daily-hero .sheet-close { top: 14px; right: 14px; }
+.daily-hero h2 { position: absolute; left: 62px; top: 24px; margin: 0; }
+.daily-streak { position: absolute; left: 62px; top: 62px; margin: 0; font-size: 13px; color: var(--shu); }
+/* Back, top left, the same as on the game page */
+.daily-back { position: absolute; left: 14px; top: 20px; z-index: 1; }
 .daily-art { position: absolute; left: 50%; bottom: -2px; width: 430px; max-width: none; transform: translateX(-50%); }
 .daily-hero-month {
   position: absolute;
@@ -861,7 +889,10 @@ body[data-screen="home"] .masthead { display: none; }
   .sheet { padding: 22px 20px 24px; }
   /* On a phone the daily page fills the screen */
   .daily-sheet { padding: 0; width: 100vw; max-width: 100vw; height: 100dvh; max-height: 100dvh; margin: 0; border-radius: 0; }
-  .daily-hero h2, .daily-streak { left: 20px; }
+  .daily-hero h2, .daily-streak { left: 56px; }
+  .daily-back { left: 8px; }
+  /* …and so does the levels page, like the game */
+  #levelsSheet { width: 100vw; max-width: 100vw; height: 100dvh; max-height: 100dvh; margin: 0; border-radius: 0; padding-top: max(22px, env(safe-area-inset-top)); }
   .daily-body { padding: 16px 20px 24px; }
   .month-bar h3 { min-width: 0; flex: 1; text-align: left; }
   .month-bar { flex-wrap: wrap; }

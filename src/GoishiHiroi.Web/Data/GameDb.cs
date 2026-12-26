@@ -41,6 +41,8 @@ public enum PlayEventKind
     Stuck = 3,
     /// <summary>The player restarted mid-attempt (not after getting stuck).</summary>
     Restarted = 4,
+    /// <summary>The player asked for a hint (a good starting stone).</summary>
+    Hint = 5,
 }
 
 /// <summary>One thing that happened in the game. Anonymous: only a random player id, no IP or name.</summary>

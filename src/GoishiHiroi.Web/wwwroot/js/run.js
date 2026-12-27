@@ -145,6 +145,14 @@
     const glow = svg('radialGradient', { id: 'fire-glow' }, defs);
     svg('stop', { offset: '.55', 'stop-color': '#ff7a1a', 'stop-opacity': '.55' }, glow);
     svg('stop', { offset: '1', 'stop-color': '#ff7a1a', 'stop-opacity': '0' }, glow);
+    // a glossy highlight over every stone, and a darker rim, so they look round and polished
+    const gloss = svg('radialGradient', { id: 'stone-gloss', cx: '.34', cy: '.26', r: '.5' }, defs);
+    svg('stop', { offset: '0', 'stop-color': '#fff', 'stop-opacity': '.75' }, gloss);
+    svg('stop', { offset: '.35', 'stop-color': '#fff', 'stop-opacity': '.18' }, gloss);
+    svg('stop', { offset: '1', 'stop-color': '#fff', 'stop-opacity': '0' }, gloss);
+    const rim = svg('radialGradient', { id: 'stone-rim', r: '.5' }, defs);
+    svg('stop', { offset: '.78', 'stop-color': '#000', 'stop-opacity': '0' }, rim);
+    svg('stop', { offset: '1', 'stop-color': '#000', 'stop-opacity': '.45' }, rim);
     const clip = svg('clipPath', { id: 'stone-clip', clipPathUnits: 'objectBoundingBox' }, defs);
     svg('circle', { cx: '.5', cy: '.5', r: '.5' }, clip);
     document.body.prepend(holder);
@@ -161,8 +169,11 @@
     const enemy = kind(k).enemy;
     const r = 0.42;
     if (k === 'fire' || k === 'ember') svg('circle', { cx: x, cy: y, r: 0.62, fill: 'url(#fire-glow)', class: 'glow' }, parent);
-    svg('ellipse', { class: 'shadow', cx: x + 0.035, cy: y + 0.07, rx: 0.41, ry: 0.39 }, parent);
+    // an enemy on the board breathes a red menace
+    if (enemy && intent) svg('circle', { class: 'menace', cx: x, cy: y, r: 0.5 }, parent);
+    svg('ellipse', { class: 'shadow', cx: x + 0.04, cy: y + 0.09, rx: 0.42, ry: 0.38 }, parent);
     svg('circle', { cx: x, cy: y, r, fill: `url(#stone-${k})` }, parent);
+    svg('circle', { cx: x, cy: y, r, fill: 'url(#stone-rim)', 'pointer-events': 'none' }, parent);
 
     // the details that make it look like what it does
     const g = svg('g', { class: 'detail' }, parent);
@@ -215,6 +226,7 @@
       const t = svg('text', { class: 'stone-mark', x, y: y + 0.12, fill: INK[k] ?? '#f6f1e6' }, parent);
       t.textContent = kind(k).kanji;
     }
+    svg('ellipse', { cx: x - 0.1, cy: y - 0.15, rx: 0.26, ry: 0.19, fill: 'url(#stone-gloss)', 'pointer-events': 'none' }, parent);
     // a polished stone: a shimmering ring (shiny) or a gold one, with a small mark
     if (edition) {
       svg('circle', { class: `edition-ring ${edition}`, cx: x, cy: y, r: r + 0.07, fill: 'none', 'stroke-width': 0.06 }, parent);
@@ -303,6 +315,35 @@
       void layers.tally.getBBox();
       layers.tally.classList.add('bump');
     }
+  }
+
+  /** A hit: a star of light at the stone, bigger for bigger hits; red when it's you who's hurt. */
+  function impact(e, who, amount) {
+    if (!layers.fx || /^(Poison|Burn)/.test(e.label ?? '')) return;
+    const size = Math.min(0.32 + Math.log10(amount + 1) * 0.22, 0.95);
+    const points = [];
+    for (let i = 0; i < 16; i++) {
+      const t = (i / 16) * Math.PI * 2 + 0.2;
+      const r = i % 2 ? size * 0.38 : size;
+      points.push(`${(e.x + Math.cos(t) * r).toFixed(3)},${(e.y + Math.sin(t) * r).toFixed(3)}`);
+    }
+    const star = svg('polygon', { class: `impact ${who}`, points: points.join(' ') }, layers.fx);
+    star.addEventListener('animationend', () => star.remove());
+    if (who === 'foe' && amount >= 5) {
+      // a slash across the stone
+      const slash = svg('line', { class: 'slash', x1: e.x - size, y1: e.y + size * 0.7, x2: e.x + size, y2: e.y - size * 0.7 }, layers.fx);
+      slash.addEventListener('animationend', () => slash.remove());
+    }
+  }
+
+  /** A red flash around the screen when you get hurt. */
+  let vignette = null;
+  function hurtFlash(amount) {
+    if (!vignette) { vignette = document.createElement('div'); vignette.className = 'hurt-vignette'; document.body.appendChild(vignette); }
+    vignette.style.setProperty('--hurt', Math.min(0.25 + amount / 20, 0.85).toFixed(2));
+    vignette.classList.remove('on');
+    void vignette.offsetWidth;
+    vignette.classList.add('on');
   }
 
   /** A ring and a few shards where a stone was picked up, in its colours. */
@@ -500,6 +541,9 @@
       boardArmour: p?.boardArmour ?? 0, boardPoison: p?.boardPoison ?? 0, boardBurn: p?.boardBurn ?? 0,
     };
     el.youBar.style.width = `${Math.max(0, (s.health / s.maxHealth) * 100)}%`;
+    // the ghost lags behind the bar, so you see the chunk you just lost
+    $('youGhost').style.width = el.youBar.style.width;
+    $('boardGhost').style.width = `${Math.max(0, (s.boardHealth / s.boardMax) * 100)}%`;
     el.youText.textContent = `${fmt(Math.max(0, s.health))} / ${fmt(s.maxHealth)}`;
     el.boardBar.style.width = `${Math.max(0, (s.boardHealth / s.boardMax) * 100)}%`;
     el.boardText.textContent = `${fmt(Math.max(0, s.boardHealth))} / ${fmt(s.boardMax)}`;
@@ -632,12 +676,12 @@
     const total = events.filter((e) => e.kind === 'damage').reduce((sum, e) => sum + e.amount, 0);
     for (const e of events) {
       switch (e.kind) {
-        case 'damage': pathDamage += e.amount; setTally(pathDamage, true); s.boardHealth -= e.amount; if (e.label?.includes('blocked')) s.boardArmour = Math.max(0, s.boardArmour - Number(e.label.match(/(\d+) blocked/)?.[1] ?? 0)); hit(el.hudBoard); break;
+        case 'damage': pathDamage += e.amount; setTally(pathDamage, true); if (e.amount > 0) impact(e, 'foe', e.amount); s.boardHealth -= e.amount; if (e.label?.includes('blocked')) s.boardArmour = Math.max(0, s.boardArmour - Number(e.label.match(/(\d+) blocked/)?.[1] ?? 0)); hit(el.hudBoard); break;
         case 'board-armour': s.boardArmour += e.amount; break;
         case 'board-heal': s.boardHealth += e.amount; break;
         case 'board-poison': s.boardPoison += e.amount; break;
         case 'board-burn': s.boardBurn += e.amount; break;
-        case 'hurt': s.health -= e.amount; if (e.label?.includes('blocked')) s.armour = Math.max(0, s.armour - Number(e.label.match(/(\d+) blocked/)?.[1] ?? 0)); if (e.amount > 0) hit(el.hudYou); break;
+        case 'hurt': if (e.amount > 0) { impact(e, 'you', e.amount); hurtFlash(e.amount); } s.health -= e.amount; if (e.label?.includes('blocked')) s.armour = Math.max(0, s.armour - Number(e.label.match(/(\d+) blocked/)?.[1] ?? 0)); if (e.amount > 0) hit(el.hudYou); break;
         case 'armour': s.armour += e.amount; break;
         case 'heal': s.health += e.amount; break;
         case 'poison': s.poison += e.amount; break;

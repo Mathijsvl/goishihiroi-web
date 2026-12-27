@@ -26,15 +26,15 @@
     </header>
 
     <!-- before a journey -->
-    <section class="run-start" id="screenStart" hidden>
+    <section class="run-start scene" id="screenStart" hidden>
       <p class="run-start-jp" lang="ja">道中</p>
       <h1>Fight your way through the board</h1>
       <ol class="run-how">
-        <li>Every board starts with <b>enemy stones</b> on it. You draw <b>five stones</b> from your bag and <b>place them</b> wherever you like. Don’t like your hand? Redraw it.</li>
-        <li>Then <b>walk one path</b> that picks up every stone, yours and the enemies’, with the usual rules: the first stone in a line, never turning back.</li>
-        <li>Every stone <b>fires as you pick it up</b>. Yours damage the board, poison or burn it, give you armour or heal you. Enemy stones hit back, and <b>don’t wait</b>: while any are still on the board, you lose 1 health with every stone you pick up.</li>
-        <li>A stone you reach <b>after a turn fires twice</b>. Yours, and the enemy’s.</li>
-        <li>Bring the board’s health to 0 and clear it in one go to beat it. A path that fails costs you nothing but the damage you took, and <b>your health carries over</b> from board to board.</li>
+        <li><b>Enemy stones</b> stand on the board. Draw <b>five stones</b> from your bag and <b>place them</b> anywhere.</li>
+        <li>Then <b>walk one path</b> that picks up every stone: the first stone in a line, never turning back.</li>
+        <li>Each stone <b>fires as you pick it up</b>. Yours hurt the board or help you. Enemies hit back, and while any are left, every step costs you 1 health.</li>
+        <li>A stone reached <b>after a turn fires twice</b>.</li>
+        <li>Bring the board to <b>0</b> and clear it to win. <b>Your health carries over.</b></li>
       </ol>
       <p>After every board, the teahouse: a free stone for your bag, a rest, and a merchant of your choice. Eight boards to Kyoto.</p>
       <h3 class="pick-title">Travel as</h3>
@@ -53,7 +53,9 @@
     </section>
 
     <!-- a board -->
-    <section class="run-play" id="screenPlay" hidden>
+    <section class="run-play scene" id="screenPlay" hidden>
+      <span class="scene-lantern left" aria-hidden="true"></span>
+      <span class="scene-lantern right" aria-hidden="true"></span>
       <div class="run-where">
         <span id="where"></span>
         <span class="run-master" id="master" data-tip="master" hidden></span>
@@ -63,15 +65,17 @@
       <div class="hud">
         <div class="hud-side foe" id="hudBoard">
           <div class="hud-head"><span class="hud-name">Board</span><span class="hud-badges" id="boardBadges"></span></div>
-          <div class="hud-bar" data-tip="board-health"><i id="boardBar"></i><span id="boardText"></span></div>
+          <div class="hud-bar" data-tip="board-health"><b class="ghost" id="boardGhost"></b><i id="boardBar"></i><span id="boardText"></span></div>
         </div>
       </div>
 
-      <svg class="board run-board" id="board" role="group" aria-label="Board"></svg>
+      <div class="board-frame">
+        <svg class="board run-board" id="board" role="group" aria-label="Board"></svg>
+      </div>
 
       <div class="hud">
         <div class="hud-side you" id="hudYou">
-          <div class="hud-bar" data-tip="you-health"><i id="youBar"></i><span id="youText"></span></div>
+          <div class="hud-bar" data-tip="you-health"><b class="ghost" id="youGhost"></b><i id="youBar"></i><span id="youText"></span></div>
           <div class="hud-head"><span class="hud-name">You</span><span class="hud-badges" id="youBadges"></span></div>
         </div>
       </div>
@@ -149,7 +153,7 @@
     </section>
 
     <!-- the end of a journey -->
-    <section class="run-end" id="screenEnd" hidden>
+    <section class="run-end scene" id="screenEnd" hidden>
       <p class="run-end-seal" id="endSeal" lang="ja"></p>
       <h2 id="endTitle"></h2>
       <p id="endText"></p>

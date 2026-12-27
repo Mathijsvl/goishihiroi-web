@@ -508,3 +508,115 @@ body.you-burning.you-poisoned::after { box-shadow: inset 0 0 90px rgba(90, 160, 
 .preview.lose text { fill: #ffd9cf; }
 @keyframes preview-in { from { opacity: 0; transform: translateY(.06px); } }
 .teahouse .owned .item { width: 40px; height: 46px; flex: none; font-size: 20px; border: none; }
+
+/* ================================================================ the play screen, in the teahouse's style
+   A wooden room lit by two lanterns; the board on a thick wooden frame; lacquered health bars;
+   your hand on a wooden tray, every stone in its own dimple. */
+.scene {
+  --ink: #f6ead2; --ink-soft: #dcc9a6; --ink-faint: #a8916c; --rule: rgba(255, 214, 150, .2); --paper: #3b2616; --paper-deep: #24160b;
+  position: relative; color: var(--ink);
+  margin: 0 -8px; padding: 12px 14px 18px; border-radius: 14px;
+  background:
+    radial-gradient(ellipse 70% 30% at 50% 0, rgba(255, 170, 70, .2), transparent 70%),
+    radial-gradient(ellipse 30% 18% at 0 4%, rgba(255, 120, 40, .22), transparent 70%),
+    radial-gradient(ellipse 30% 18% at 100% 4%, rgba(255, 120, 40, .22), transparent 70%),
+    repeating-linear-gradient(90deg, rgba(0, 0, 0, .14) 0 2px, transparent 2px 64px),
+    repeating-linear-gradient(90deg, rgba(255, 255, 255, .025) 0 1px, transparent 1px 9px),
+    linear-gradient(#4a2e18, #2e1b0e 60%, #26160b);
+  box-shadow: inset 0 0 60px rgba(0, 0, 0, .55), 0 10px 30px rgba(0, 0, 0, .4);
+}
+.scene .run-where { color: var(--ink-soft); padding: 0 34px; }
+.scene .run-master { color: #ff9a7a; }
+
+/* two paper lanterns in the top corners */
+.scene-lantern {
+  position: absolute; top: -12px; width: 20px; height: 30px; border-radius: 50% / 46%; pointer-events: none;
+  background:
+    repeating-linear-gradient(180deg, transparent 0 6px, rgba(80, 10, 0, .35) 6px 7px),
+    radial-gradient(ellipse at 40% 35%, #ff9a5a, #c8321e 60%, #7a1a0e);
+  box-shadow: 0 0 18px 6px rgba(255, 120, 40, .35), inset 0 3px 0 #2a1a0e, inset 0 -3px 0 #2a1a0e;
+  transform-origin: 50% -6px; animation: lantern-swing 3.6s ease-in-out infinite alternate;
+}
+.scene-lantern.left { left: 8px; }
+.scene-lantern.right { right: 8px; animation-delay: -1.8s; }
+
+/* the board on its wooden frame */
+.board-frame {
+  margin: 0 -6px; padding: 7px; border-radius: 8px;
+  background: linear-gradient(160deg, #8a5a2e, #5a3618 60%, #3e240f);
+  box-shadow: inset 0 2px 0 rgba(255, 220, 170, .3), inset 0 -2px 0 rgba(0, 0, 0, .4), 0 9px 0 #22130a, 0 26px 34px rgba(0, 0, 0, .55);
+}
+.scene .run-board { box-shadow: inset 0 0 26px rgba(90, 50, 10, .4), 0 0 0 1px rgba(0, 0, 0, .35); border-radius: 3px; }
+
+/* lacquered health bars, with a ghost that shows the chunk just lost */
+.scene .hud-bar {
+  height: 26px; border-radius: 13px; background: #140b05; border: 2px solid #0d0703;
+  box-shadow: inset 0 3px 6px rgba(0, 0, 0, .7), 0 1px 0 rgba(255, 220, 170, .15);
+}
+.scene .hud-bar i, .scene .hud-bar .ghost { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 11px; }
+.scene .hud-bar i { box-shadow: inset 0 2px 0 rgba(255, 255, 255, .35), inset 0 -3px 0 rgba(0, 0, 0, .25); }
+.scene .hud-bar .ghost { display: block; width: 100%; background: rgba(255, 236, 190, .75); transition: width .7s var(--ease) .35s; }
+.scene .foe .hud-bar i { background: repeating-linear-gradient(90deg, transparent 0 18px, rgba(0, 0, 0, .14) 18px 19px), linear-gradient(#f0644a, #b0281b 55%, #7a160a); }
+.scene .you .hud-bar i { background: repeating-linear-gradient(90deg, transparent 0 18px, rgba(0, 0, 0, .14) 18px 19px), linear-gradient(#6fd49c, #2f7a58 55%, #1d5139); }
+.scene .hud-bar span { font-size: 13px; z-index: 1; }
+.scene .hud-name { display: inline-flex; align-items: center; gap: 6px; color: var(--ink-soft); }
+.scene .hud-name::before {
+  display: grid; place-items: center; width: 22px; height: 22px; border-radius: 50%;
+  font: 400 13px/1 var(--serif); color: #fff3dc; letter-spacing: 0;
+}
+.scene .foe .hud-name::before { content: "敵"; background: radial-gradient(circle at 35% 30%, #e0533c, #6e130a); box-shadow: 0 0 0 1.5px #d4402f; }
+.scene .you .hud-name::before { content: "己"; background: radial-gradient(circle at 35% 30%, #5fc28e, #1d5139); box-shadow: 0 0 0 1.5px #f4dc8c; }
+
+/* the hand: a wooden tray, every stone in a dimple */
+.scene .run-hand {
+  background:
+    repeating-linear-gradient(90deg, rgba(0, 0, 0, .07) 0 1px, transparent 1px 13px),
+    linear-gradient(#8e5f33, #6b4423);
+  box-shadow: inset 0 3px 0 rgba(255, 230, 180, .25), inset 0 -4px 0 rgba(0, 0, 0, .3), 0 8px 16px rgba(0, 0, 0, .4);
+}
+.scene .hand-label { color: #f0d9ae; text-shadow: 0 1px 0 rgba(0, 0, 0, .4); }
+.scene .hand-stone { position: relative; }
+.scene .hand-stone::before {
+  content: ""; position: absolute; left: 12%; right: 12%; top: 18%; aspect-ratio: 1; border-radius: 50%; z-index: -1;
+  background: radial-gradient(circle at 50% 60%, rgba(0, 0, 0, .45), rgba(0, 0, 0, .15) 60%, transparent 72%);
+}
+.scene .hand-stones { isolation: isolate; }
+.scene .hand-name { color: #fff3dc; text-shadow: 0 1px 2px rgba(0, 0, 0, .6); }
+.scene .hand-what { color: #f0d9ae; text-shadow: 0 1px 2px rgba(0, 0, 0, .6); }
+.scene .hand-empty { color: #f0d9ae; }
+
+/* wooden buttons; Walk in red lacquer */
+.scene .run-actions .btn { background: linear-gradient(#6b4423, #4a2e16); border-color: #2a170a; color: #f6ead2; box-shadow: inset 0 1px 0 rgba(255, 220, 170, .25), 0 3px 0 #1a0f07; }
+.scene .run-actions .btn:hover:not(:disabled) { background: linear-gradient(#7a4f28, #5a3618); }
+.scene .run-actions .btn-primary { background: linear-gradient(#e0533c, #a3200f); border-color: #5e1208; color: #fff3dc; font-weight: 600; box-shadow: inset 0 1px 0 rgba(255, 220, 200, .35), 0 3px 0 #4a0c06; }
+.scene .run-actions .btn-primary:hover:not(:disabled) { background: linear-gradient(#ee6a52, #b52a16); }
+.scene .run-note { color: #f0d9ae; }
+
+/* charms as little ema plaques */
+.scene .run-loadout { border-top-color: var(--rule); }
+.scene .item { border: none; border-radius: 3px; background: linear-gradient(#d8a86a, #b98549); color: #3a1a08; clip-path: polygon(50% 0, 100% 20%, 100% 100%, 0 100%, 0 20%); }
+.scene .item.empty { background: rgba(0, 0, 0, .25); color: transparent; }
+.scene .item.legendary { background: linear-gradient(#f3c44a, #c28a1c); }
+.scene .item.rare { background: linear-gradient(#c8d6e8, #8aa4c4); }
+
+/* stones: an enemy's breath of menace */
+.menace { fill: rgba(220, 50, 30, .28); transform-box: fill-box; transform-origin: center; animation: menace 1.8s ease-in-out infinite; pointer-events: none; }
+@keyframes menace { 50% { transform: scale(1.18); opacity: .35; } }
+
+/* hits: a star of light and a slash; red around the screen when you're hurt */
+.impact { transform-box: fill-box; transform-origin: center; pointer-events: none; animation: impact .4s var(--ease) forwards; }
+.impact.foe { fill: #fff6d8; stroke: #ffb347; stroke-width: .03; }
+.impact.you { fill: #ffd0c4; stroke: #c0281b; stroke-width: .03; }
+@keyframes impact { from { transform: scale(.3) rotate(-20deg); opacity: 1; } to { transform: scale(1.25) rotate(10deg); opacity: 0; } }
+.slash { stroke: #fff; stroke-width: .07; stroke-linecap: round; pointer-events: none; stroke-dasharray: 3; stroke-dashoffset: 3; animation: slash .35s var(--ease) forwards; filter: drop-shadow(0 0 .05px #fff); }
+@keyframes slash { 50% { stroke-dashoffset: 0; opacity: 1; } to { stroke-dashoffset: -3; opacity: 0; } }
+.hurt-vignette { position: fixed; inset: 0; pointer-events: none; z-index: 40; opacity: 0; box-shadow: inset 0 0 120px 30px rgba(190, 20, 10, var(--hurt, .5)); }
+.hurt-vignette.on { animation: hurt-flash .45s ease-out; }
+@keyframes hurt-flash { 20% { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .scene-lantern, .menace, .hurt-vignette.on { animation: none !important; } }
+.scene .tally { fill: #4a2a10; }
+.scene .tally.hot { fill: #a3200f; }
+.run-start.scene, .run-end.scene { padding: 22px 18px 26px; }
+.scene .traveller { background: rgba(0, 0, 0, .2); }
+.scene .heat-step { background: rgba(0, 0, 0, .2); }
+.scene .run-stats dd, .scene .run-stats dt { color: var(--ink-soft); }

@@ -521,4 +521,16 @@ public class RogueliteTests
         Walk(run, (0, 0), (1, 0));            // survived: the board lives
         Assert.Equal(first + 1, run.EnemyLevelNow);
     }
+
+    [Fact]
+    public void Records_survive_being_written_down_and_read_back()
+    {
+        var records = new Records { Journeys = 3, Wins = 1, BestBoard = 9, HeatUnlocked = 1 };
+        records.History.Add(new JourneyEntry("herbalist", 1, 6, false));
+        var back = System.Text.Json.JsonSerializer.Deserialize<Records>(System.Text.Json.JsonSerializer.Serialize(records))!;
+        Assert.Equal(3, back.Journeys);
+        Assert.Equal(1, back.HeatUnlocked);
+        Assert.True(back.Unlocked("trickster"));
+        Assert.Equal("herbalist", Assert.Single(back.History).Traveller);
+    }
 }

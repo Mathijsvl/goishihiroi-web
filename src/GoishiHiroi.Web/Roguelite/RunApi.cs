@@ -1,5 +1,7 @@
 using System.Collections.Concurrent;
 using System.Security.Cryptography;
+using System.Text.Json;
+using Microsoft.AspNetCore.DataProtection;
 using GoishiHiroi.Web.Dev;
 using GoishiHiroi.Web.Game;
 using GoishiHiroi.Web.Progress;
@@ -10,8 +12,10 @@ namespace GoishiHiroi.Web.Roguelite;
 /// The runs in progress, one per player, in memory. Fine while it's dev only: a restart (deploy)
 /// ends the runs, which just means starting a new one. For real players this moves to the database.
 /// </summary>
-public sealed class RunStore
+public sealed class RunStore(IDataProtectionProvider dataProtection, IHostEnvironment env)
 {
+    private const string RecordsCookie = "gh_dochu";
+    private readonly IDataProtector _protector = dataProtection.CreateProtector("GoishiHiroi.Dochu.Records.v1");
     private readonly ConcurrentDictionary<Guid, Run> _runs = new();
     private readonly ConcurrentDictionary<Guid, Records> _records = new();
 
@@ -20,18 +24,38 @@ public sealed class RunStore
         _runs[player] = new Run(RandomNumberGenerator.GetInt32(int.MaxValue), traveller, heat);
     public void End(Guid player) => _runs.TryRemove(player, out _);
 
-    /// <summary>What you've done over all your journeys. Kept in memory for now, like the runs: a restart forgets it.</summary>
+    /// <summary>What you've done over all your journeys. Kept in memory, and in an encrypted cookie so a restart keeps it.</summary>
     public Records RecordsOf(Guid player) => _records.GetOrAdd(player, _ => new Records());
+
+    public Records RecordsOf(HttpContext http, Guid player) => _records.GetOrAdd(player, _ =>
+    {
+        if (!http.Request.Cookies.TryGetValue(RecordsCookie, out var value) || string.IsNullOrEmpty(value)) return new Records();
+        try { return JsonSerializer.Deserialize<Records>(_protector.Unprotect(value)) ?? new Records(); }
+        catch { return new Records(); } // tampered with, or an old key: start fresh
+    });
+
+    public void SaveRecords(HttpContext http, Records records) =>
+        http.Response.Cookies.Append(RecordsCookie, _protector.Protect(JsonSerializer.Serialize(records)), new CookieOptions
+        {
+            HttpOnly = true,
+            Secure = !env.IsDevelopment() || http.Request.IsHttps,
+            SameSite = SameSiteMode.Strict,
+            IsEssential = true,
+            MaxAge = TimeSpan.FromDays(400),
+            Path = "/",
+        });
 }
+
+public sealed record JourneyEntry(string Traveller, int Heat, int Board, bool Won);
 
 /// <summary>Between journeys: how far you got, what's unlocked, the last few journeys.</summary>
 public sealed class Records
 {
-    public int Journeys { get; private set; }
-    public int Wins { get; private set; }
-    public int BestBoard { get; private set; }
-    public int HeatUnlocked { get; private set; }   // the highest heat you may choose
-    public List<(string Traveller, int Heat, int Board, bool Won)> History { get; } = [];
+    public int Journeys { get; set; }
+    public int Wins { get; set; }
+    public int BestBoard { get; set; }
+    public int HeatUnlocked { get; set; }   // the highest heat you may choose
+    public List<JourneyEntry> History { get; set; } = [];
 
     /// <summary>Counts a journey that's over (or a board reached), once.</summary>
     public void Note(Run run)
@@ -45,7 +69,7 @@ public sealed class Records
             Wins++;
             HeatUnlocked = Math.Max(HeatUnlocked, Math.Min(run.Heat + 1, Catalog.MaxHeat));
         }
-        History.Insert(0, (run.Traveller, run.Heat, run.BoardNumber, run.Phase == RunPhase.Won));
+        History.Insert(0, new JourneyEntry(run.Traveller, run.Heat, run.BoardNumber, run.Phase == RunPhase.Won));
         if (History.Count > 8) History.RemoveAt(History.Count - 1);
     }
 
@@ -91,13 +115,13 @@ public static class RunApi
         run.MapGet("/", (HttpContext http, RunStore runs, IProgressStore store) =>
         {
             var player = store.Load(http).PlayerId;
-            return Results.Ok(new { run = Dto(runs.Get(player)), records = RecordsOf(runs.RecordsOf(player)) });
+            return Results.Ok(new { run = Dto(runs.Get(player)), records = RecordsOf(runs.RecordsOf(http, player)) });
         });
 
         run.MapPost("/start", (StartRequest? body, HttpContext http, RunStore runs, IProgressStore store) =>
         {
             var player = store.Load(http).PlayerId;
-            var records = runs.RecordsOf(player);
+            var records = runs.RecordsOf(http, player);
             var traveller = body?.Traveller ?? "ronin";
             if (Catalog.Traveller(traveller) is null || !records.Unlocked(traveller)) return Fail("That traveller isn’t unlocked yet.");
             var heat = body?.Heat ?? 0;
@@ -175,7 +199,9 @@ public static class RunApi
         lock (r)
         {
             var answer = action(r);
-            runs.RecordsOf(player).Note(r);
+            var records = runs.RecordsOf(http, player);
+            records.Note(r);
+            runs.SaveRecords(http, records);
             return answer;
         }
     }
@@ -220,7 +246,7 @@ public static class RunApi
     private static RecordsDto RecordsOf(Records rec) => new(
         rec.Journeys, rec.Wins, rec.BestBoard, rec.HeatUnlocked,
         Catalog.Travellers.Select(t => new TravellerDto(t.Id, t.Name, t.Kanji, t.Text, rec.Unlocked(t.Id), t.Unlock)).ToArray(),
-        rec.History.Select(h => new HistoryDto(Catalog.Traveller(h.Traveller)!.Name, h.Heat, h.Board, h.Won)).ToArray());
+        rec.History.Select(h => new HistoryDto(Catalog.Traveller(h.Traveller)?.Name ?? h.Traveller, h.Heat, h.Board, h.Won)).ToArray());
 
     private static MerchantDto MerchantOf(string id)
     {

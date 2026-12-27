@@ -24,8 +24,8 @@
     board: $('board'), note: $('note'), hand: $('hand'), handWrap: $('handWrap'),
     walk: $('btnWalk'), clear: $('btnClear'), redraw: $('btnRedraw'), handLabel: $('handLabel'),
     charms: $('charms'),
-    reward: $('reward'), restText: $('restText'), rest: $('btnRest'),
-    gifts: $('gifts'), offers: $('offers'), owned: $('owned'), bagTitle: $('bagTitle'), bagList: $('bagList'),
+    reward: $('reward'),
+    gifts: $('gifts'), offers: $('offers'), owned: $('owned'), bagList: $('bagList'),
     reroll: $('btnReroll'), shopNote: $('shopNote'),
     merchants: $('merchants'), stall: $('stall'), stallSign: $('stallSign'), merchantTitle: $('merchantTitle'), noren: $('noren'),
     endSeal: $('endSeal'), endTitle: $('endTitle'), endText: $('endText'), stats: $('stats'),
@@ -867,30 +867,52 @@
     return card;
   }
 
+  /** One line of your bag, with a button: for the polisher and the monk. */
+  function bagButtons(label, disabled, onClick) {
+    el.bagList.replaceChildren();
+    for (const st of run.bag) {
+      const line = document.createElement('div');
+      line.className = 'bag-line polishing';
+      line.appendChild(stoneIcon(st.kind, st.edition));
+      const text = document.createElement('span');
+      const b = document.createElement('b');
+      b.textContent = kind(st.kind).name;
+      text.append(b, st.edition ? ` · ${st.edition}` : '');
+      const go = document.createElement('button');
+      go.type = 'button';
+      go.className = 'btn btn-primary';
+      go.textContent = label;
+      go.disabled = disabled(st);
+      go.addEventListener('click', () => onClick(st));
+      line.append(text, go);
+      el.bagList.appendChild(line);
+    }
+  }
+
+  /**
+   * The teahouse, one thing at a time, like a stop in The Bazaar: what the board gave you, then
+   * three stops to choose from, then only the one you chose.
+   */
   function renderShop() {
     const shop = run.shop;
-    el.reward.textContent = shop.reward ? `Board beaten: ${shop.reward}.` : '';
-    el.restText.textContent = `Health ${run.health} / ${run.maxHealth}. A rest gives ${shop.restHealth} back.`;
-    el.rest.textContent = `Rest · ${shop.restCost} 文`;
-    el.rest.disabled = run.coins < shop.restCost || run.health >= run.maxHealth;
-
-    el.gifts.replaceChildren(...shop.gifts.map((o) => offerCard(o,
-      { text: o.sold ? 'Taken' : 'Take it', disabled: o.sold },
-      () => shopAct('/gift', { slot: o.slot }))));
-    el.gifts.classList.toggle('done', !!shop.gifts[0]?.sold);
-
-    $('relicBox').hidden = !shop.relics.length;
-    $('relics').replaceChildren(...shop.relics.map((o) => offerCard(o,
-      { text: o.sold ? 'Taken' : run.charms.length >= run.charmSlots ? 'Charm slots full' : 'Take it', disabled: o.sold || run.charms.length >= run.charmSlots },
-      () => { sound.chime(); shopAct('/relic', { slot: o.slot }); })));
-    $('relics').classList.toggle('done', !!shop.relics[0]?.sold);
-
-    // the merchants on offer, or the one you chose, with their wares on the counter
     drawNoren();
+    el.reward.textContent = shop.reward ? `Board beaten: ${shop.reward}.` : '';
+
+    // a master's charm comes first
+    const relicsOpen = shop.relics.length > 0 && !shop.relics[0].sold && run.charms.length < run.charmSlots;
+    $('relicBox').hidden = !shop.relics.length || shop.relics[0].sold;
+    $('relics').replaceChildren(...shop.relics.map((o) => offerCard(o,
+      { text: run.charms.length >= run.charmSlots ? 'Charm slots full' : 'Take it', disabled: o.sold || run.charms.length >= run.charmSlots },
+      () => { sound.chime(); shopAct('/relic', { slot: o.slot }); })));
+
     const m = shop.merchant;
-    el.merchantTitle.textContent = m ? 'At the stall' : `Who will you visit? Choose one of ${shop.merchants.length}.`;
-    el.merchants.hidden = !!m;
+    el.merchantTitle.hidden = relicsOpen || !!m;
+    el.merchantTitle.textContent = 'Choose your next stop';
+    el.merchants.hidden = relicsOpen || !!m;
     el.stall.hidden = !m;
+    el.bagList.replaceChildren();
+    el.gifts.replaceChildren();
+    el.offers.replaceChildren();
     if (!m) {
       polishing = null;
       el.merchants.replaceChildren(...shop.merchants.map((mer) => {
@@ -925,96 +947,50 @@
       b.textContent = m.name;
       t.append(b, ` · ${m.line}`);
       el.stallSign.append(k, t);
+
+      if (m.id === 'gift') {
+        el.gifts.replaceChildren(...shop.gifts.map((o) => offerCard(o,
+          { text: o.sold ? 'Taken' : 'Take it', disabled: o.sold },
+          () => { sound.chime(); shopAct('/gift', { slot: o.slot }); })));
+        el.gifts.classList.toggle('done', !!shop.gifts[0]?.sold);
+      }
       el.offers.replaceChildren(...shop.offers.map((o) => offerCard(o,
-        o.kind === 'polish'
-          ? { text: o.sold ? 'Done' : polishing === o.slot ? 'Now choose a stone below' : `Polish · ${o.price} 文`, disabled: o.sold || run.coins < o.price }
+        o.kind === 'polish' || o.kind === 'remove'
+          ? { text: o.sold ? 'Done' : polishing === o.slot ? 'Now choose a stone below' : o.price ? `Polish · ${o.price} 文` : 'Choose a stone', disabled: o.sold || run.coins < o.price }
           : o.kind === 'deal'
             ? { text: o.sold ? 'Done' : o.price ? `Accept · ${o.price} 文` : 'Accept', disabled: o.sold || run.coins < o.price }
             : { text: o.sold ? 'Bought' : `Buy · ${o.price} 文`, disabled: o.sold || run.coins < o.price },
         () => {
-          if (o.kind === 'polish') { polishing = o.slot; renderShop(); el.bagList.scrollIntoView({ behavior: 'smooth', block: 'center' }); return; }
-          sound.coins();
+          if (o.kind === 'polish' || o.kind === 'remove') { polishing = o.slot; renderShop(); el.bagList.scrollIntoView({ behavior: 'smooth', block: 'center' }); return; }
+          if (o.id === 'soak') sound.pour(); else sound.coins();
           shopAct('/buy', { slot: o.slot });
         })));
-      const canReroll = !['polisher', 'fortune', 'shrine', 'wanderer'].includes(m.id);
-      el.reroll.hidden = !canReroll;
+      el.reroll.hidden = !m.sells;
       el.reroll.textContent = `Reroll · ${shop.rerollCost} 文`;
       el.reroll.disabled = run.coins < shop.rerollCost;
+
+      // the polisher and the monk work on one of your stones: choose it from your bag
+      const offer = polishing !== null ? shop.offers[polishing] : null;
+      if (offer && !offer.sold) {
+        const removing = offer.kind === 'remove';
+        bagButtons(removing ? 'Let this one go' : 'Polish this one',
+          (st) => removing ? run.bag.length <= shop.smallestBag : st.edition === offer.item.id,
+          (st) => { const slot = polishing; polishing = null; sound.chime(); shopAct('/buy', { slot, stone: st.id }); });
+      }
     }
     if (shop.deal) el.shopNote.textContent = shop.deal;
 
-    el.owned.replaceChildren();
-    if (run.charms.length === 0) {
-      const none = document.createElement('p');
-      none.className = 'shop-hint';
-      none.textContent = 'No charms yet.';
-      el.owned.appendChild(none);
-    }
-    for (const c of run.charms) {
-      const line = document.createElement('div');
-      line.className = 'owned';
-      const icon = document.createElement('span');
-      icon.className = `item ${c.tag}`;
-      icon.lang = 'ja';
-      icon.textContent = c.kanji;
-      const text = document.createElement('span');
-      const b = document.createElement('b');
-      b.textContent = c.name;
-      text.append(b, ` · ${c.text}`);
-      const sell = document.createElement('button');
-      sell.type = 'button';
-      sell.className = 'btn';
-      sell.textContent = `Sell +${c.price} 文`;
-      sell.addEventListener('click', () => shopAct('/sell', { id: c.id }));
-      line.append(icon, text, sell);
-      el.owned.appendChild(line);
-    }
-
-    el.bagTitle.textContent = `Your bag · ${run.bag.length} stones`;
-    el.bagList.replaceChildren();
-    const byKind = new Map();
-    // polished stones get a line of their own
-    for (const s of run.bag) { const g = `${s.kind}|${s.edition ?? ''}`; byKind.set(g, [...(byKind.get(g) ?? []), s]); }
-    // while polishing, every stone is its own line, with a button to polish it
-    if (polishing !== null) {
-      for (const st of run.bag) {
-        const line = document.createElement('div');
-        line.className = 'bag-line polishing';
-        line.appendChild(stoneIcon(st.kind, st.edition));
-        const text = document.createElement('span');
-        const b = document.createElement('b');
-        b.textContent = kind(st.kind).name;
-        text.append(b, st.edition ? ` · already ${st.edition}` : '');
-        const go = document.createElement('button');
-        go.type = 'button';
-        go.className = 'btn btn-primary';
-        go.textContent = 'Polish this one';
-        go.disabled = !!st.edition && st.edition === shop.offers[polishing]?.item.id;
-        go.addEventListener('click', () => { const slot = polishing; polishing = null; sound.chime(); shopAct('/buy', { slot, stone: st.id }); });
-        line.append(text, go);
-        el.bagList.appendChild(line);
-      }
-      $('btnContinue').textContent = run.board + 1 === run.boards ? 'On to the last board' : 'On to the next board';
-      return;
-    }
-    for (const [group, list] of byKind) {
-      const k = group.split('|')[0];
-      const line = document.createElement('div');
-      line.className = 'bag-line';
-      line.appendChild(stoneIcon(k, list[0].edition));
-      const text = document.createElement('span');
-      const b = document.createElement('b');
-      b.textContent = `${list.length} × ${list[0].edition ? `${list[0].edition} ` : ''}${kind(k).name}`;
-      text.append(b, ` · ${kind(k).text}`);
-      const out = document.createElement('button');
-      out.type = 'button';
-      out.className = 'btn';
-      out.textContent = `Take one out · ${shop.removeCost} 文`;
-      out.disabled = shop.removed || run.coins < shop.removeCost || run.bag.length <= shop.smallestBag;
-      out.addEventListener('click', () => shopAct('/remove', { stone: list[0].id }));
-      line.append(text, out);
-      el.bagList.appendChild(line);
-    }
+    // your charms, small, at the foot: tap one to sell it
+    el.owned.replaceChildren(...run.charms.map((c) => {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = `item ${c.tag}`;
+      b.lang = 'ja';
+      b.textContent = c.kanji;
+      b.dataset.tip = `charm:${run.charms.indexOf(c)}`;
+      b.addEventListener('click', () => { if (confirm(`Sell ${c.name} for ${c.price} 文?`)) shopAct('/sell', { id: c.id }); });
+      return b;
+    }));
     $('btnContinue').textContent = run.board + 1 === run.boards ? 'On to the last board' : 'On to the next board';
   }
 
@@ -1186,7 +1162,7 @@
       }
       case 'coins': return ['Coins (文)', 'Spend them in the teahouse. You get them for beating a board (more on the first try), from coin stones, and as interest: +1 for every 5 you hold (at most 5).'];
       case 'master': return [f?.master?.name ?? 'Master', `A master board, with a rule of its own: ${f?.master?.text ?? ''}`];
-      case 'charm': { const c = run.charms[Number(arg)]; return c ? [c.name, `${c.text} Always on. Sells for ${c.price} 文.`] : null; }
+      case 'charm': { const c = run.charms[Number(arg)]; return c ? [c.name, `${c.text} Always on. ${run.phase === 'shop' ? `Tap to sell it for ${c.price} 文.` : `Sells for ${c.price} 文 in the teahouse.`}`] : null; }
       case 'empty-charm': return ['Empty charm slot', 'Charms change the rules while you hold them. Buy them in the teahouse.'];
       case 'reroll': return ['Reroll', 'New things for sale. Costs 1 more each time.'];
       default: return null;
@@ -1398,7 +1374,6 @@
   });
   $('btnContinue').addEventListener('click', () => shopAct('/continue', {}));
   el.reroll.addEventListener('click', () => { sound.shuffle(); deal(); shopAct('/reroll', {}); });
-  el.rest.addEventListener('click', () => { sound.pour(); shopAct('/rest', {}); });
   el.bag.addEventListener('click', () => tips.show(el.bag));
   el.abandon.addEventListener('click', async () => {
     if (!confirm('Abandon this journey?')) return;

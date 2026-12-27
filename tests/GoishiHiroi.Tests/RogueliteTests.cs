@@ -262,29 +262,78 @@ public class RogueliteTests
         Walk(run, (0, 0), (1, 0));
         Assert.Equal(RunPhase.Shop, run.Phase);
 
-        var bag = run.Bag.Count;
-        Assert.Null(run.TakeGift(0));
-        Assert.NotNull(run.TakeGift(1));
+        // three stops to choose from, always one that sells something; nothing happens until you choose
+        Assert.Equal(3, run.Merchants.Count);
+        Assert.Contains(run.Merchants, Catalog.Sells);
+        Assert.Empty(run.Shop);
+        Assert.NotNull(run.TakeGift(0));
+
+        var seller = run.Merchants.First(Catalog.Sells);
+        Assert.Null(run.Visit(seller));
+        Assert.NotNull(run.Visit(run.Merchants.First(m => m != seller))); // one stop per board
         run.Coins = 100;
-        Assert.Empty(run.Shop); // nothing on the counter until you choose a merchant
-        Assert.Equal(2, run.Merchants.Count);
-        Assert.Null(run.Visit(run.Merchants[0]));
-        Assert.NotNull(run.Visit(run.Merchants[1])); // one merchant per stop
+        var bag = run.Bag.Count;
         while (!run.Shop.Any(o => o.Kind == "stone")) run.Reroll();
         Assert.Null(run.Buy(run.Shop.FindIndex(o => o.Kind == "stone")));
-        Assert.Equal(bag + 2, run.Bag.Count);
+        Assert.Equal(bag + 1, run.Bag.Count);
 
         run.Health = 10;
-        Assert.Null(run.Rest());
-        Assert.Equal(10 + Run.RestHealth, run.Health);
-
-        Assert.Null(run.RemoveStone(run.Bag[0].Id));
-        Assert.NotNull(run.RemoveStone(run.Bag[0].Id));
-
         Assert.Null(run.Continue());
         Assert.Equal(2, run.BoardNumber);
         Assert.Equal(Run.HandSize, run.Board!.Hand.Count);
-        Assert.Equal(10 + Run.RestHealth, run.Health); // it carries over
+        Assert.Equal(10, run.Health); // it carries over
+    }
+
+    [Fact]
+    public void The_gift_the_hot_spring_and_the_monk_are_stops_of_their_own()
+    {
+        Run Stop(string id)
+        {
+            var run = RunOn(["b"], health: 1);
+            Walk(run, (0, 0));
+            run.Merchants.Clear();
+            run.Merchants.Add(id);
+            Assert.Null(run.Visit(id));
+            return run;
+        }
+
+        var gift = Stop("gift");
+        Assert.Equal(3, gift.Gifts.Count);
+        var bag = gift.Bag.Count;
+        Assert.Null(gift.TakeGift(2));
+        Assert.Equal(bag + 1, gift.Bag.Count);
+
+        var spring = Stop("rest");
+        spring.Health = 10;
+        Assert.Null(spring.Buy(0));
+        Assert.Equal(10 + Run.SpringHealth, spring.Health);
+
+        var monk = Stop("monk");
+        foreach (var k in new[] { "blade", "blade", "blade", "blade", "blade" }) monk.AddStone(k);
+        bag = monk.Bag.Count;
+        Assert.NotNull(monk.Buy(0));                 // which stone?
+        Assert.Null(monk.Buy(0, monk.Bag[0].Id));
+        Assert.Equal(bag - 1, monk.Bag.Count);
+    }
+
+    [Fact]
+    public void Rarer_stops_come_more_often_further_along_the_road()
+    {
+        int Rare(int board)
+        {
+            var count = 0;
+            for (var seed = 0; seed < 300; seed++)
+            {
+                var run = new Run(seed);
+                var b = new Board { Number = board, Size = 6, MaxHealth = 1, Layout = new() { [new Cell(0, 0)] = new Piece("blade", run.Bag[0].Id) } };
+                for (var n = 1; n < board; n++) { run.UseBoard(b); run.Step(new Cell(0, 0)); run.Continue(); }
+                run.UseBoard(new Board { Number = board, Size = 6, MaxHealth = 1, Layout = new() { [new Cell(0, 0)] = new Piece("blade", run.Bag[0].Id) } });
+                run.Step(new Cell(0, 0));
+                count += run.Merchants.Count(m => Catalog.Merchant(m)!.From >= 2);
+            }
+            return count;
+        }
+        Assert.True(Rare(7) > Rare(2));
     }
 
     [Fact]

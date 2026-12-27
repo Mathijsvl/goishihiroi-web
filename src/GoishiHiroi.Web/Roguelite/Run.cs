@@ -24,12 +24,11 @@ public sealed class Run
     public const int CharmSlots = 5;
     public const int StartCoins = 4;
     public const int StartHealth = 60;
-    public const int RestCost = 3;
-    public const int RestHealth = 15;
-    public const int RemoveCost = 3;
     public const int HandSize = 5;
     public const int Redraws = 2;
     public const int SmallestBag = 5;
+    public const int Breather = 6;     // health back after every board beaten
+    public const int SpringHealth = 25; // the hot spring
 
     private readonly Random _random;
     private int _nextStoneId = 1;
@@ -78,7 +77,6 @@ public sealed class Run
     public bool GiftTaken { get; private set; }
     public List<ShopOffer> Shop { get; } = [];
     public int RerollCost { get; private set; }
-    public bool RemovedThisVisit { get; private set; }
     public string? LastReward { get; private set; }
 
     // for the end of the journey
@@ -100,12 +98,12 @@ public sealed class Run
     {
         1 => (6, 1, 12),
         2 => (6, 2, 28),
-        3 => (6, 2, 48),
-        4 => (6, 3, 70),
-        5 => (6, 3, 115),
-        6 => (6, 4, 155),
-        7 => (6, 4, 200),
-        _ => (6, 5, 240),
+        3 => (6, 2, 44),
+        4 => (6, 3, 62),
+        5 => (6, 3, 100),
+        6 => (6, 4, 140),
+        7 => (6, 4, 180),
+        _ => (6, 5, 225),
     };
 
     public int HandSizeNow => HandSize + (Charms.Contains("pockets") ? 1 : 0) + (Charms.Contains("sleeves") ? 2 : 0);
@@ -300,19 +298,18 @@ public sealed class Run
         if (interest > 0) earned.Add($"+{interest} interest");
         Coins += basic + bonus + path.Coins + interest;
         if (Charms.Contains("lotus")) { Health = Math.Min(MaxHealth, Health + 4); earned.Add("Lotus healed you for 4"); }
+        // a breather after every board
+        var breath = Math.Min(Breather, MaxHealth - Health);
+        if (breath > 0) { Health += breath; earned.Add($"+{breath} health to catch your breath"); }
         LastReward = string.Join(", ", earned);
         board.Path = null;
 
         if (BoardNumber == Boards) { Phase = RunPhase.Won; return; }
         Phase = RunPhase.Shop;
         RerollCost = 2;
-        RemovedThisVisit = false;
         GiftTaken = false;
         Gifts.Clear();
-        Gifts.AddRange(Different(3));
         GiftEditions.Clear();
-        // now and then a free stone comes shiny, from the second stop on
-        GiftEditions.AddRange(Gifts.Select(_ => BoardNumber >= 2 && _random.Next(6) == 0 ? "shiny" : null));
         Shop.Clear();
         Merchant = null;
         LastDeal = null;
@@ -322,10 +319,14 @@ public sealed class Run
         if (board.IsMaster)
             Relics.AddRange(Catalog.Charms.Where(c => c.Rarity == Rarity.Rare && !Charms.Contains(c.Id))
                 .OrderBy(_ => _random.Next()).Take(3).Select(c => c.Id));
-        // two merchants to choose from (three later), only the simpler ones at first
+        // Like The Bazaar: three stops to choose one from. Always one that sells something; the
+        // others anything this far along the road (no hot spring when you're at full health).
         Merchants.Clear();
-        Merchants.AddRange(Catalog.Merchants.Where(m => m.From <= BoardNumber).OrderBy(_ => _random.Next())
-            .Take(BoardNumber >= 3 ? 3 : 2).Select(m => m.Id));
+        var open = Catalog.Merchants.Where(m => m.From <= BoardNumber && (m.Id != "rest" || Health < MaxHealth)).ToList();
+        var sellers = open.Where(m => m.Wares.Count > 0).ToList();
+        var picked = new List<MerchantInfo> { Weighted(sellers, StopWeight) };
+        while (picked.Count < 3 && open.Except(picked).ToList() is { Count: > 0 } left) picked.Add(Weighted(left, StopWeight));
+        Merchants.AddRange(picked.OrderBy(_ => _random.Next()).Select(m => m.Id));
     }
 
     // ---------------------------------------------------------------- the teahouse
@@ -337,6 +338,12 @@ public sealed class Run
         if (Merchant is not null) return "You already chose a merchant.";
         if (!Merchants.Contains(merchant)) return "That merchant isn’t here.";
         Merchant = merchant;
+        if (merchant == "gift")
+        {
+            Gifts.AddRange(Different(3));
+            // now and then a free stone comes shiny, from the second stop on
+            GiftEditions.AddRange(Gifts.Select(_ => BoardNumber >= 2 && _random.Next(5) == 0 ? "shiny" : null));
+        }
         StockShop();
         return null;
     }
@@ -346,6 +353,10 @@ public sealed class Run
         Shop.Clear();
         switch (Merchant)
         {
+            case "gift": return;
+            case "monk":
+                Shop.Add(new ShopOffer("remove", "remove", 0));
+                return;
             case "polisher":
                 foreach (var e in Catalog.Editions) Shop.Add(new ShopOffer("polish", e.Id, e.Price));
                 return;
@@ -377,14 +388,32 @@ public sealed class Run
         return picked;
     }
 
+    /// <summary>Picks one, the rarer ones less often; further along the road, rare and legendary come more often.</summary>
     private T ByRarity<T>(IReadOnlyList<T> from, Func<T, Rarity> rarity)
     {
-        static int Weight(Rarity r) => r switch { Rarity.Common => 60, Rarity.Rare => 30, _ => 10 };
-        var roll = _random.Next(from.Sum(x => Weight(rarity(x))));
+        var b = BoardNumber;
+        int Weight(Rarity r) => r switch { Rarity.Common => Math.Max(20, 64 - 6 * b), Rarity.Rare => 26 + 3 * b, _ => 4 + 3 * b };
+        return Weighted(from, x => Weight(rarity(x)));
+    }
+
+    private T Weighted<T>(IReadOnlyList<T> from, Func<T, int> weight)
+    {
+        var roll = _random.Next(Math.Max(1, from.Sum(weight)));
         foreach (var x in from)
-            if ((roll -= Weight(rarity(x))) < 0) return x;
+            if ((roll -= weight(x)) < 0) return x;
         return from[^1];
     }
+
+    /// <summary>
+    /// How likely a stop is, like the encounters in The Bazaar: the simple ones (a gift, a rest, the
+    /// first merchants) are common early on; the rarer ones grow more likely with every board.
+    /// </summary>
+    private int StopWeight(MerchantInfo m) => m.From switch
+    {
+        1 => Math.Max(2, 9 - BoardNumber),
+        2 => 3 + BoardNumber / 2,
+        _ => 1 + BoardNumber,
+    };
 
     public string? TakeRelic(int slot)
     {
@@ -402,6 +431,7 @@ public sealed class Run
     {
         if (Phase != RunPhase.Shop) return "The teahouse is closed.";
         if (GiftTaken) return "You already took one.";
+        if (Merchant != "gift") return "Choose the gift first.";
         if (slot < 0 || slot >= Gifts.Count) return "That isn’t on offer.";
         AddStone(Gifts[slot]).Edition = GiftEditions.ElementAtOrDefault(slot);
         GiftTaken = true;
@@ -427,6 +457,15 @@ public sealed class Run
             return null;
         }
         if (offer.Kind == "deal") return Deal(offer);
+        if (offer.Kind == "remove")
+        {
+            if (stone is not { } gone || Stone(gone) is not { } leaving) return "Choose one of your stones to let go.";
+            if (Bag.Count <= SmallestBag) return $"Your bag needs at least {SmallestBag} stones.";
+            Bag.Remove(leaving);
+            offer.Sold = true;
+            LastDeal = $"The monk takes your {Catalog.Stone(leaving.Kind)!.Name}. Your bag is lighter.";
+            return null;
+        }
 
         Coins -= offer.Price;
         offer.Sold = true;
@@ -441,7 +480,14 @@ public sealed class Run
 
     private string? Deal(ShopOffer offer)
     {
-        if (offer.Id == "pray")
+        if (offer.Id == "soak")
+        {
+            if (Health >= MaxHealth) return "You’re already at full health.";
+            var healed = Math.Min(SpringHealth, MaxHealth - Health);
+            Health += healed;
+            LastDeal = $"The hot water does you good: +{healed} health.";
+        }
+        else if (offer.Id == "pray")
         {
             if (Health <= 6) return "You don’t have the health to spare.";
             var plain = Bag.Where(s => s.Edition is null).ToList();
@@ -512,34 +558,10 @@ public sealed class Run
 
     public static int SellPrice(string charm) => Math.Max(1, (Catalog.Charm(charm)?.Price ?? 2) / 2);
 
-    /// <summary>A rest at the teahouse: health back, for coins.</summary>
-    public string? Rest()
-    {
-        if (Phase != RunPhase.Shop) return "You can rest in the teahouse.";
-        if (Health >= MaxHealth) return "You’re already at full health.";
-        if (Coins < RestCost) return "Not enough coins.";
-        Coins -= RestCost;
-        Health = Math.Min(MaxHealth, Health + RestHealth);
-        return null;
-    }
-
-    public string? RemoveStone(int id)
-    {
-        if (Phase != RunPhase.Shop) return "You can do that in the teahouse.";
-        if (RemovedThisVisit) return "One stone per visit.";
-        if (Coins < RemoveCost) return "Not enough coins.";
-        if (Bag.Count <= SmallestBag) return $"Your bag needs at least {SmallestBag} stones.";
-        if (Stone(id) is not { } stone) return "That stone isn’t in your bag.";
-        Bag.Remove(stone);
-        Coins -= RemoveCost;
-        RemovedThisVisit = true;
-        return null;
-    }
-
     public string? Reroll()
     {
         if (Phase != RunPhase.Shop) return "The teahouse is closed.";
-        if (Merchant is null or "polisher" || Catalog.DealsOnly(Merchant)) return "Nothing to reroll here.";
+        if (!Catalog.Sells(Merchant)) return "Nothing to reroll here.";
         if (Coins < RerollCost) return "Not enough coins.";
         Coins -= RerollCost;
         RerollCost++;

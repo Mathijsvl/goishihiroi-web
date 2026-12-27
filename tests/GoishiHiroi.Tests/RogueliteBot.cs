@@ -279,15 +279,27 @@ public class RogueliteBot
 
     private static void Shop(Run run, Random random)
     {
-        var gift = run.Gifts.Select((g, i) => (g, i)).MaxBy(x => Taste("stone", x.g) + random.NextDouble());
-        run.TakeGift(gift.i);
         if (run.Relics.Count > 0)
             run.TakeRelic(run.Relics.Select((r, i) => (r, i)).MaxBy(x => Taste("charm", x.r)).i);
-        if (run.Health < run.MaxHealth * 0.7) run.Rest();
-        if (run.Health < run.MaxHealth * 0.35) run.Rest();
-        var merchant = run.Health < run.MaxHealth * 0.5 && run.Merchants.Contains("armour") ? "armour"
-            : run.Merchants.OrderByDescending(m => m == "polisher" && run.Coins >= 6 ? 10 : Catalog.DealsOnly(m) ? -1 : random.Next(5)).First();
+        var low = run.Health < run.MaxHealth * 0.6;
+        var merchant = run.Merchants.OrderByDescending(m => m switch
+        {
+            "rest" => low ? 20 : 0,
+            "polisher" => run.Coins >= 6 ? 8 : 0,
+            "gift" => 5 + random.Next(3),
+            "monk" => run.Bag.Count > 10 ? 5 : 1,
+            "armour" => low ? 9 : 3 + random.Next(4),
+            _ when Catalog.Sells(m) => run.Coins >= 5 ? 4 + random.Next(4) : 2,
+            _ => 1,
+        }).First();
         run.Visit(merchant);
+        if (merchant == "rest") run.Buy(0);
+        if (merchant == "gift") run.TakeGift(run.Gifts.Select((g, i) => (g, i)).MaxBy(x => Taste("stone", x.g) + random.NextDouble()).i);
+        if (merchant == "monk")
+        {
+            var plain = run.Bag.FirstOrDefault(s => s.Kind == "armour") ?? run.Bag.MinBy(s => Taste("stone", s.Kind));
+            if (plain is not null) run.Buy(0, plain.Id);
+        }
         if (merchant == "polisher")
         {
             var best = run.Bag.Where(s => s.Edition is null).MaxBy(s => Taste("stone", s.Kind));
@@ -302,7 +314,5 @@ public class RogueliteBot
             if (best.o is null) break;
             run.Buy(best.i);
         }
-        var armour = run.Bag.Where(s => s.Kind == "armour").ToList();
-        if (armour.Count > 1 && run.Coins >= Run.RemoveCost + 2) run.RemoveStone(armour[0].Id);
     }
 }

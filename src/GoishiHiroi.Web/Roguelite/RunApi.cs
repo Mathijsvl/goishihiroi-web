@@ -104,10 +104,10 @@ public static class RunApi
         // POST /api/run/redraw       → swaps the stones in your hand you haven't placed for new ones
         // POST /api/run/giveup       → ends the path being walked (your wounds stay)
         // POST /api/run/gift         → takes one of the free stones in the teahouse: { slot }
-        // POST /api/run/buy          → { slot }
+        // POST /api/run/visit        → choose one of the three stops: { id }
+        // POST /api/run/buy          → { slot, stone? } (the stone for the polisher and the monk)
+        // POST /api/run/preview      → what placing and stepping would do, without doing it: { place, path }
         // POST /api/run/sell         → a charm: { id }
-        // POST /api/run/rest         → health back for coins
-        // POST /api/run/remove       → a stone out of the bag: { stone }
         // POST /api/run/reroll       → new things for sale
         // POST /api/run/continue     → leave the teahouse for the next board
         // POST /api/run/abandon      → ends the run
@@ -181,10 +181,6 @@ public static class RunApi
             With(http, runs, store, r => Answer(r, r.Visit(body.Id ?? ""))));
         run.MapPost("/sell", (SellRequest body, HttpContext http, RunStore runs, IProgressStore store) =>
             With(http, runs, store, r => Answer(r, r.Sell(body.Id ?? ""))));
-        run.MapPost("/rest", (HttpContext http, RunStore runs, IProgressStore store) =>
-            With(http, runs, store, r => Answer(r, r.Rest())));
-        run.MapPost("/remove", (RemoveRequest body, HttpContext http, RunStore runs, IProgressStore store) =>
-            With(http, runs, store, r => Answer(r, r.RemoveStone(body.Stone))));
         run.MapPost("/reroll", (HttpContext http, RunStore runs, IProgressStore store) =>
             With(http, runs, store, r => Answer(r, r.Reroll())));
         run.MapPost("/continue", (HttpContext http, RunStore runs, IProgressStore store) =>
@@ -235,7 +231,7 @@ public static class RunApi
                 ? new ShopDto(
                     r.Gifts.Select((id, i) => new OfferDto(i, "stone", Stone(id), 0, r.GiftTaken, r.GiftEditions.ElementAtOrDefault(i))).ToArray(),
                     r.Shop.Select((o, i) => new OfferDto(i, o.Kind, Item(o), o.Price, o.Sold, null)).ToArray(),
-                    r.RerollCost, Run.RestCost, Run.RestHealth, Run.RemoveCost, Run.SmallestBag, r.RemovedThisVisit, r.LastReward,
+                    r.RerollCost, Run.SmallestBag, r.LastReward,
                     r.Merchants.Select(MerchantOf).ToArray(), r.Merchant is null ? null : MerchantOf(r.Merchant), r.LastDeal,
                     r.Relics.Select((id, i) => new OfferDto(i, "charm", Charm(id, 0), 0, r.RelicTaken, null)).ToArray())
                 : null,
@@ -251,7 +247,7 @@ public static class RunApi
     private static MerchantDto MerchantOf(string id)
     {
         var m = Catalog.Merchant(id)!;
-        return new MerchantDto(m.Id, m.Name, m.Kanji, m.Line);
+        return new MerchantDto(m.Id, m.Name, m.Kanji, m.Line, m.Wares.Count > 0);
     }
 
     private static ItemDto Item(ShopOffer o)
@@ -262,6 +258,8 @@ public static class RunApi
             case "polish":
                 var e = Catalog.Edition(o.Id)!;
                 return new ItemDto(e.Id, e.Name, e.Kanji, $"Polish one of your stones: {e.Text.ToLowerInvariant()}", "rare", e.Price);
+            case "remove":
+                return new ItemDto("remove", "Let a stone go", "捨", "Choose one of your stones below. The monk takes it out of your bag.", "rare", 0);
             case "deal":
                 var d = Catalog.Deals.First(x => x.Id == o.Id);
                 return new ItemDto(d.Id, d.Name, d.Kanji, d.Text, "legendary", d.Price);
@@ -295,7 +293,6 @@ public static class RunApi
     private sealed record PlaceRequest(int Stone, int X, int Y);
     private sealed record SlotRequest(int Slot, int? Stone);
     private sealed record SellRequest(string? Id);
-    private sealed record RemoveRequest(int Stone);
 
     // Phase: board, shop, won or lost.
     private sealed record RunDto(string Phase, int Board, int Boards, int Coins, int Health, int MaxHealth, int Seed,
@@ -312,12 +309,11 @@ public static class RunApi
         int Armour, int Poison, int Burn);
     // Intent: what an enemy will do, in a word or two, shown under it on the board.
     private sealed record KindDto(string Id, string Name, string Kanji, string Text, bool Enemy, string? Intent);
-    private sealed record MerchantDto(string Id, string Name, string Kanji, string Line);
+    private sealed record MerchantDto(string Id, string Name, string Kanji, string Line, bool Sells);
     private sealed record MasterDto(string Name, string Text);
     // Tag: the rarity.
     private sealed record ItemDto(string Id, string Name, string Kanji, string Text, string Tag, int Price);
-    private sealed record ShopDto(OfferDto[] Gifts, OfferDto[] Offers, int RerollCost, int RestCost, int RestHealth,
-        int RemoveCost, int SmallestBag, bool Removed, string? Reward,
+    private sealed record ShopDto(OfferDto[] Gifts, OfferDto[] Offers, int RerollCost, int SmallestBag, string? Reward,
         MerchantDto[] Merchants, MerchantDto? Merchant, string? Deal, OfferDto[] Relics);
     // Kind: stone, charm, polish (pick a stone of yours) or deal (the fortune teller's).
     private sealed record OfferDto(int Slot, string Kind, ItemDto Item, int Price, bool Sold, string? Edition);

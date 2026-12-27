@@ -96,6 +96,10 @@ public static class Catalog
 
     public static readonly IReadOnlyList<MerchantInfo> Merchants =
     [
+        // the simple stops: a free stone, a rest, a lighter bag
+        new("gift", "A Gift", "贈", "Choose one of three stones. Free.", [], 1),
+        new("rest", "The Hot Spring", "湯", "Rest, and heal 25.", [], 1),
+        new("monk", "The Monk", "僧", "Let one stone go. A thinner bag draws your best more often.", [], 2),
         new("blades", "The Swordsmith", "刀", "Stones that hit hard.", ["blade", "whet", "thorn", "lightning", "sharp", "momentum", "overkill", "thunderhead"], 1),
         new("armour", "The Armourer", "鎧", "Stay standing: armour and healing.", ["armour", "heal", "cleanse", "shell", "bulwark", "heart", "lotus", "thorns"], 1),
         new("poison", "The Herbalist", "毒", "Poison that keeps on hurting.", ["venom", "wither", "sac", "plague", "smoke"], 1),
@@ -116,6 +120,7 @@ public static class Catalog
     /// <summary>The deals of the merchants who sell no wares: little events, each a risk or a trade.</summary>
     public static readonly IReadOnlyList<(string Merchant, string Id, string Name, string Kanji, string Text, int Price)> Deals =
     [
+        ("rest", "soak", "A long soak", "湯", "+25 health.", 0),
         ("fortune", "blood", "A price in blood", "血", "Lose 10 health. Get a rare stone, shiny.", 0),
         ("fortune", "gamble", "The gamble", "賭", "Half the time a legendary charm. Otherwise nothing.", 4),
         ("shrine", "pray", "Pray", "祈", "Lose 6 health. One of your stones, by chance, turns shiny.", 0),
@@ -125,7 +130,10 @@ public static class Catalog
     ];
 
     /// <summary>The merchants who sell no wares, only deals.</summary>
-    public static bool DealsOnly(string? merchant) => merchant is "fortune" or "shrine" or "wanderer";
+    public static bool DealsOnly(string? merchant) => merchant is "fortune" or "shrine" or "wanderer" or "rest";
+
+    /// <summary>The stops that sell wares from a counter.</summary>
+    public static bool Sells(string? merchant) => Merchant(merchant)?.Wares.Count > 0;
 
     public static readonly IReadOnlyList<TravellerInfo> Travellers =
     [

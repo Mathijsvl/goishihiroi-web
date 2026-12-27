@@ -1,0 +1,141 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>道中 · Goishi Hiroi</title>
+  <meta name="robots" content="noindex, nofollow">
+  <meta name="theme-color" content="#ece0c6">
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/css/run.css?v=3">
+  <script src="/js/run.js?v=3" defer></script>
+</head>
+<!-- 道中 Dōchū: the roguelite. Dev only while it's tried out (the server hides this page otherwise).
+     Its own look, on purpose: washi paper, sumi ink, woodblock colours, hanafuda-like cards. -->
+<body class="dochu">
+  <main class="run">
+    <header class="run-bar">
+      <a class="back" href="/" aria-label="Back to Goishi Hiroi">
+        <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M15 5l-7 7 7 7"/></svg>
+      </a>
+      <span class="run-name"><span lang="ja">道中</span> <small>Dōchū</small> <span class="run-dev">dev</span></span>
+      <button type="button" class="run-bag" id="bag" data-tip="bag" hidden></button>
+      <span class="run-coins" id="coins" data-tip="coins" aria-label="Coins" hidden></span>
+    </header>
+
+    <!-- before a journey -->
+    <section class="sheet run-start" id="screenStart" hidden>
+      <p class="brush-title" lang="ja">道中</p>
+      <h1>A journey of eight boards</h1>
+      <ol class="run-how">
+        <li><b>Place stones</b> from your hand on the board, among its pebbles and trouble.</li>
+        <li><b>Walk one path</b> that picks them up: the first stone in a line, never turning back.</li>
+        <li>Each stone adds <b class="ink-chips">chips</b> or <b class="ink-mult">mult</b>. The walk scores <b>chips × mult</b>.</li>
+        <li>A stone reached <b>after a turn fires twice</b>. A path that picks up <b>every</b> stone scores <b>×2</b>.</li>
+        <li>Reach the board’s <b>target</b> within three walks. Then choose a stop on the road, and build.</li>
+      </ol>
+      <h3 class="pick-title">Travel as</h3>
+      <div class="travellers" id="travellers"></div>
+      <div class="heat-row" id="heatRow" hidden>
+        <h3 class="pick-title">Heat</h3>
+        <div class="heat-pick" id="heat"></div>
+        <p class="heat-text" id="heatText"></p>
+      </div>
+      <button type="button" class="hanko-btn" id="btnBegin"><span lang="ja">出</span> Begin the journey</button>
+      <div class="history" id="history" hidden>
+        <h3 class="pick-title">Your journeys</h3>
+        <p class="history-sum" id="historySum"></p>
+        <ol class="history-list" id="historyList"></ol>
+      </div>
+    </section>
+
+    <!-- a board -->
+    <section class="run-play" id="screenPlay" hidden>
+      <div class="run-where">
+        <span id="where"></span>
+        <span class="run-master" id="master" data-tip="master" hidden></span>
+      </div>
+
+      <!-- the board's target, and how far your walks have got -->
+      <div class="target-scroll" data-tip="target">
+        <span class="target-label"><span lang="ja">目標</span> Target</span>
+        <b class="target-num" id="target"></b>
+        <div class="target-bar"><i id="targetBar"></i><i class="ghost" id="targetGhost"></i></div>
+        <span class="target-total" id="targetTotal"></span>
+        <span class="walk-pips" id="walkPips" data-tip="walks"></span>
+      </div>
+
+      <!-- this walk: chips × mult -->
+      <div class="walk-score" id="walkScore" data-tip="score">
+        <span class="chips" id="chips">0</span>
+        <span class="times">×</span>
+        <span class="mult" id="mult">1</span>
+        <span class="walk-badges" id="walkBadges"></span>
+      </div>
+
+      <div class="board-sheet">
+        <svg class="run-board" id="board" role="group" aria-label="Board"></svg>
+      </div>
+
+      <p class="path-check" id="pathCheck" aria-live="polite"></p>
+      <p class="run-note" id="note" aria-live="polite"></p>
+
+      <div class="run-hand" id="handWrap">
+        <span class="hand-label" data-tip="hand-label" id="handLabel">Your hand</span>
+        <div class="hand-stones" id="hand" aria-label="Your hand"></div>
+      </div>
+
+      <div class="run-actions">
+        <button type="button" class="paper-btn" id="btnClear" data-tip="clear">Clear</button>
+        <button type="button" class="paper-btn" id="btnRedraw" data-tip="redraw">Redraw</button>
+        <button type="button" class="hanko-btn" id="btnWalk" data-tip="walk">Walk</button>
+      </div>
+
+      <div class="charms-row" id="charms" aria-label="Charms"></div>
+    </section>
+
+    <!-- the teahouse, after a board is beaten -->
+    <section class="sheet teahouse" id="screenShop" hidden>
+      <svg class="noren" id="noren" viewBox="0 0 400 96" aria-hidden="true"></svg>
+      <h2><span lang="ja">茶屋</span> Teahouse</h2>
+      <p class="shop-reward" id="reward"></p>
+
+      <div class="relics" id="relicBox" hidden>
+        <h3 class="pick-title">The master left a charm behind. Take one, free</h3>
+        <div class="shop-offers" id="relics"></div>
+      </div>
+
+      <h3 class="pick-title stop-title" id="merchantTitle">Choose your next stop</h3>
+      <div class="merchants" id="merchants"></div>
+      <div class="stall" id="stall" hidden>
+        <div class="stall-sign" id="stallSign"></div>
+        <div class="shop-offers" id="offers"></div>
+        <div class="shop-offers" id="gifts"></div>
+        <div class="shop-row">
+          <button type="button" class="paper-btn" id="btnReroll" data-tip="reroll">Reroll</button>
+        </div>
+        <div class="bag-list" id="bagList"></div>
+      </div>
+      <p class="run-note deal" id="shopNote" aria-live="polite"></p>
+
+      <div class="shop-foot">
+        <div class="shop-owned" id="owned" aria-label="Your charms"></div>
+        <button type="button" class="hanko-btn" id="btnContinue">On to the next board</button>
+      </div>
+    </section>
+
+    <!-- the end of a journey -->
+    <section class="sheet run-end" id="screenEnd" hidden>
+      <p class="end-seal" id="endSeal" lang="ja"></p>
+      <h2 id="endTitle"></h2>
+      <p id="endText"></p>
+      <dl class="run-stats" id="stats"></dl>
+      <button type="button" class="hanko-btn" id="btnAgain">New journey</button>
+    </section>
+
+    <footer class="run-foot">
+      <button type="button" class="link-btn" id="btnAbandon" hidden>Abandon this journey</button>
+    </footer>
+  </main>
+</body>
+</html>

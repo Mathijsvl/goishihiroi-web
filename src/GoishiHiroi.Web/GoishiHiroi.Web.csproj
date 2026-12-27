@@ -19,6 +19,10 @@
     <Content Update="Levels\*.json" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
 
+  <ItemGroup>
+    <!-- lets the tests set up a roguelite board by hand -->
+    <InternalsVisibleTo Include="GoishiHiroi.Tests" />
+  </ItemGroup>
 </Project>
 
 

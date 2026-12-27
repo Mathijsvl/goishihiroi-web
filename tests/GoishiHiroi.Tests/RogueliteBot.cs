@@ -283,6 +283,15 @@ public class RogueliteBot
         run.TakeGift(gift.i);
         if (run.Health < run.MaxHealth * 0.7) run.Rest();
         if (run.Health < run.MaxHealth * 0.35) run.Rest();
+        var merchant = run.Health < run.MaxHealth * 0.5 && run.Merchants.Contains("armour") ? "armour"
+            : run.Merchants.OrderByDescending(m => m == "polisher" && run.Coins >= 6 ? 10 : m == "fortune" ? -1 : random.Next(5)).First();
+        run.Visit(merchant);
+        if (merchant == "polisher")
+        {
+            var best = run.Bag.Where(s => s.Edition is null).MaxBy(s => Taste("stone", s.Kind));
+            if (best is not null) run.Buy(run.Shop.FindIndex(o => o.Id == "shiny"), best.Id);
+        }
+        if (merchant == "fortune" && run.Coins >= 8) run.Buy(run.Shop.FindIndex(o => o.Id == "gamble"));
         for (var pass = 0; pass < 3; pass++)
         {
             var best = run.Shop.Select((o, i) => (o, i)).Where(x => !x.o.Sold && x.o.Price <= run.Coins)

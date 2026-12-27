@@ -266,6 +266,11 @@ public class RogueliteTests
         Assert.Null(run.TakeGift(0));
         Assert.NotNull(run.TakeGift(1));
         run.Coins = 100;
+        Assert.Empty(run.Shop); // nothing on the counter until you choose a merchant
+        Assert.Equal(2, run.Merchants.Count);
+        Assert.Null(run.Visit(run.Merchants[0]));
+        Assert.NotNull(run.Visit(run.Merchants[1])); // one merchant per stop
+        while (!run.Shop.Any(o => o.Kind == "stone")) run.Reroll();
         Assert.Null(run.Buy(run.Shop.FindIndex(o => o.Kind == "stone")));
         Assert.Equal(bag + 2, run.Bag.Count);
 
@@ -375,5 +380,48 @@ public class RogueliteTests
         Assert.Equal(["oni"], Catalog.EnemiesOn(1));
         Assert.All(Catalog.EnemiesOn(2), e => Assert.Contains(e, Catalog.Enemies));
         Assert.Equal(Catalog.Enemies.Count, Catalog.EnemiesOn(8).Count);
+    }
+
+    [Fact]
+    public void A_shiny_stone_fires_once_more_and_a_gold_one_pays()
+    {
+        var run = RunOn(["bb"]);
+        run.Bag[^2].Edition = "shiny";
+        run.Bag[^1].Edition = "gold";
+        var steps = Walk(run, (0, 0), (1, 0));
+        Assert.Equal(10 + 5, DamageToBoard(steps));
+        Assert.Equal(1, steps.SelectMany(s => s.Events).Where(e => e.Kind == "coins").Sum(e => e.Amount));
+    }
+
+    [Fact]
+    public void The_polisher_makes_one_of_your_stones_shine()
+    {
+        var run = RunOn(["bb"], health: 1);
+        Walk(run, (0, 0), (1, 0));
+        run.Merchants.Clear();
+        run.Merchants.Add("polisher");
+        Assert.Null(run.Visit("polisher"));
+        run.Coins = 20;
+        var stone = run.Bag[0];
+        Assert.NotNull(run.Buy(0));               // which stone?
+        Assert.Null(run.Buy(0, stone.Id));
+        Assert.Equal("shiny", stone.Edition);
+        Assert.NotNull(run.Buy(1, run.Bag[1].Id)); // one stone per visit
+    }
+
+    [Fact]
+    public void The_fortune_teller_trades_health_for_a_shiny_rare_stone()
+    {
+        var run = RunOn(["b"], health: 1);
+        Walk(run, (0, 0));
+        run.Merchants.Clear();
+        run.Merchants.Add("fortune");
+        run.Visit("fortune");
+        var (health, bag) = (run.Health, run.Bag.Count);
+        Assert.Null(run.Buy(run.Shop.FindIndex(o => o.Id == "blood")));
+        Assert.Equal(health - 10, run.Health);
+        Assert.Equal(bag + 1, run.Bag.Count);
+        Assert.Equal("shiny", run.Bag[^1].Edition);
+        Assert.NotEqual(Rarity.Common, Catalog.Stone(run.Bag[^1].Kind)!.Rarity);
     }
 }

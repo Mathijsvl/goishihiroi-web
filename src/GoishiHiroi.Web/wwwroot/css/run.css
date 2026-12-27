@@ -318,3 +318,146 @@ body.you-burning.you-poisoned::after { box-shadow: inset 0 0 90px rgba(90, 160, 
   to { box-shadow: 0 0 0 2px rgba(176, 40, 27, .85), 0 0 26px rgba(176, 40, 27, .4), 0 6px 0 -1px var(--kaya-edge); }
 }
 .offer.legendary { background: linear-gradient(115deg, var(--paper) 40%, #fbefd2 50%, var(--paper) 60%) 130% 0 / 250% 100%; animation: sheen 3.5s linear infinite; }
+
+/* ================================================================ the teahouse, 茶屋
+   A warm wooden room: a noren curtain at the door, paper lanterns, merchants with their own
+   stalls and colours, stones in little bowls on the counter, charms as wooden ema plaques. */
+.teahouse {
+  --ink: #f6ead2; --ink-soft: #dcc9a6; --ink-faint: #a8916c; --rule: rgba(255, 214, 150, .2); --paper: #3b2616;
+  position: relative; color: var(--ink);
+  margin: 0 -8px; padding: 0 14px 18px; border-radius: 14px;
+  background:
+    radial-gradient(ellipse 60% 26% at 50% 0, rgba(255, 170, 70, .22), transparent 70%),
+    repeating-linear-gradient(90deg, rgba(0, 0, 0, .14) 0 2px, transparent 2px 64px),
+    repeating-linear-gradient(90deg, rgba(255, 255, 255, .025) 0 1px, transparent 1px 9px),
+    linear-gradient(#4a2e18, #2e1b0e 60%, #26160b);
+  box-shadow: inset 0 0 60px rgba(0, 0, 0, .55), 0 10px 30px rgba(0, 0, 0, .4);
+}
+.teahouse h2 { text-align: center; margin-top: -6px; color: #fbe9c4; text-shadow: 0 2px 10px rgba(255, 150, 50, .35); }
+.teahouse h3 { color: #d4a85c; }
+.teahouse .shop-reward { text-align: center; color: #f0c26a; }
+
+/* the noren and the lanterns */
+.noren { display: block; width: 100%; height: auto; margin: 0 auto -6px; overflow: visible; }
+.noren-rod { fill: #6b4423; }
+.noren-cloth { fill: #233a5e; stroke: rgba(0, 0, 0, .25); stroke-width: 1; }
+.noren-panel { transform-box: fill-box; transform-origin: top center; animation: noren-sway 5s ease-in-out infinite alternate; }
+.noren-panel.p1 { animation-delay: -1.2s; } .noren-panel.p2 { animation-delay: -2.6s; } .noren-panel.p3 { animation-delay: -3.9s; }
+@keyframes noren-sway { from { transform: skewX(-1.6deg); } to { transform: skewX(1.6deg); } }
+.noren-letter { font: 400 34px/1 var(--serif); fill: #f3ecdf; text-anchor: middle; dominant-baseline: middle; }
+.lantern { transform-box: view-box; animation: lantern-swing 3.6s ease-in-out infinite alternate; }
+.lantern:last-child { animation-delay: -1.8s; }
+.lantern .lantern-glow { fill: rgba(255, 150, 60, .25); filter: blur(6px); animation: lantern-flicker 2.2s ease-in-out infinite; }
+.lantern-body { fill: #c8321e; stroke: #7a1a0e; stroke-width: 1; }
+.lantern-rib { stroke: rgba(80, 10, 0, .45); stroke-width: 1; }
+.lantern-cap { fill: #2a1a0e; }
+.lantern-cord { stroke: #2a1a0e; stroke-width: 1.5; }
+@keyframes lantern-swing { from { transform: rotate(-1.5deg); } to { transform: rotate(1.5deg); } }
+@keyframes lantern-flicker { 50% { opacity: .6; } }
+
+/* tea and a rest, with a steaming pot */
+.teahouse .shop-rest { background: rgba(0, 0, 0, .22); border-color: var(--rule); color: var(--ink-soft); }
+.teapot { width: 46px; height: 40px; flex: none; overflow: visible; }
+.teapot .pot { fill: #5b6e5a; stroke: #2a3328; stroke-width: 1.5; }
+.teapot .pot-spout, .teapot .pot-handle { fill: none; stroke: #5b6e5a; stroke-width: 4; stroke-linecap: round; }
+.teapot .pot-lid { fill: #42523f; }
+.teapot .steam { fill: none; stroke: rgba(255, 255, 255, .5); stroke-width: 2; stroke-linecap: round; animation: steam 2.4s ease-out infinite; }
+.teapot .steam.s2 { animation-delay: -1.2s; }
+@keyframes steam { from { opacity: 0; transform: translateY(4px); } 30% { opacity: .8; } to { opacity: 0; transform: translateY(-10px); } }
+
+/* the merchants: little stalls, each with an awning in its own colours */
+.merchants { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; }
+.merchant {
+  --m1: #8a6a3a; --m2: #3a2a14;
+  appearance: none; cursor: pointer; position: relative; overflow: hidden;
+  display: grid; justify-items: center; gap: 4px; padding: 0 12px 14px; text-align: center;
+  border: 1px solid rgba(0, 0, 0, .4); border-radius: 10px; color: var(--ink);
+  background: linear-gradient(180deg, rgba(255, 240, 210, .08), rgba(0, 0, 0, .2)), var(--m2);
+  box-shadow: 0 6px 14px rgba(0, 0, 0, .35); transition: transform .2s var(--ease), box-shadow .2s var(--ease);
+}
+.merchant:hover, .merchant:focus-visible { transform: translateY(-4px); box-shadow: 0 12px 22px rgba(0, 0, 0, .45), 0 0 0 2px var(--m1); }
+.awning {
+  width: calc(100% + 24px); height: 26px; margin-bottom: 6px;
+  background:
+    radial-gradient(circle at 10px 26px, transparent 9px, transparent 10px) 0 0 / 20px 26px,
+    repeating-linear-gradient(90deg, var(--m1) 0 20px, #f3e6cf 20px 40px);
+  -webkit-mask: radial-gradient(circle at 10px 26px, transparent 8px, #000 9px) 0 0 / 20px 26px;
+  mask: radial-gradient(circle at 10px 26px, transparent 8px, #000 9px) 0 0 / 20px 26px;
+}
+.merchant-kanji { font: 400 40px/1 var(--serif); color: #fff3dc; text-shadow: 0 0 14px var(--m1), 0 2px 0 rgba(0, 0, 0, .4); }
+.merchant-name { font: 600 14px/1.2 var(--sans); }
+.merchant-line { font-size: 12px; color: var(--ink-soft); line-height: 1.35; }
+.m-blades { --m1: #9aa6b4; --m2: #2b3139; }
+.m-armour { --m1: #b8873a; --m2: #3a2c18; }
+.m-poison { --m1: #6aa83a; --m2: #1f3316; }
+.m-fire { --m1: #e0661c; --m2: #3e1a0a; }
+.m-tricks { --m1: #9a7cd0; --m2: #2a2140; }
+.m-polisher { --m1: #8cc8e0; --m2: #1c3340; }
+.m-fortune { --m1: #c04a8a; --m2: #2e1028; }
+
+/* the stall you chose: its sign, and its wares on a wooden counter */
+.stall-sign {
+  display: flex; align-items: center; gap: 12px; padding: 8px 14px; margin-bottom: -4px; position: relative; z-index: 1;
+  border-radius: 10px 10px 0 0; background: var(--m2); border-top: 6px solid var(--m1); font-size: 13px; color: var(--ink-soft);
+}
+.stall-sign b { color: var(--ink); }
+.stall-sign .merchant-kanji { font-size: 30px; }
+.stall { --m1: #8a6a3a; --m2: #3a2a14; }
+.counter {
+  padding: 16px 12px 22px; border-radius: 0 0 10px 10px;
+  background:
+    linear-gradient(180deg, transparent calc(100% - 12px), #2a170a calc(100% - 12px)),
+    repeating-linear-gradient(90deg, rgba(0, 0, 0, .08) 0 1px, transparent 1px 13px),
+    linear-gradient(#9c6b3c, #7e5129);
+  box-shadow: inset 0 3px 0 rgba(255, 230, 180, .25), 0 8px 16px rgba(0, 0, 0, .4);
+}
+
+/* wares: stones in bowls, charms as ema plaques, paper price tags */
+.teahouse .offer {
+  position: relative; border: none; border-radius: 6px; color: #2a1a0c;
+  --ink: #2a1a0c; --ink-soft: #4d3620; --ink-faint: #806246;
+  background: linear-gradient(#f6ead2, #e9d6b2); box-shadow: 0 4px 8px rgba(0, 0, 0, .3);
+  transition: transform .2s var(--ease), box-shadow .2s var(--ease);
+}
+.teahouse .offer:not(.sold):hover { transform: translateY(-4px) rotate(-.6deg); box-shadow: 0 10px 16px rgba(0, 0, 0, .35); }
+.teahouse .offer.rare { box-shadow: 0 0 0 2px #5b7fa6, 0 4px 8px rgba(0, 0, 0, .3); }
+.teahouse .offer.legendary { box-shadow: 0 0 0 2px #d8a23a, 0 0 18px rgba(240, 180, 60, .45); }
+.teahouse .offer-charm { background: linear-gradient(#d8a86a, #b98549); clip-path: polygon(50% 0, 100% 14px, 100% 100%, 0 100%, 0 14px); padding-top: 22px; }
+.teahouse .offer-charm::before { content: ""; position: absolute; top: 7px; left: 50%; width: 7px; height: 7px; margin-left: -3.5px; border-radius: 50%; background: #3a220e; }
+.teahouse .offer-charm .offer-kanji { color: #3a1a08; font-size: 34px; text-shadow: 0 1px 0 rgba(255, 230, 180, .5); }
+.teahouse .offer-polish, .teahouse .offer-deal { background: linear-gradient(#efe3f6, #d9c6e6); }
+.bowl {
+  display: grid; place-items: center; width: 62px; height: 56px; flex: none; position: relative;
+}
+.bowl::after {
+  content: ""; position: absolute; left: 2px; right: 2px; bottom: 0; height: 22px; z-index: -1;
+  border-radius: 0 0 40px 40px / 0 0 26px 26px; background: linear-gradient(#5a2a1a, #2a120a);
+  box-shadow: inset 0 3px 0 rgba(255, 200, 160, .25);
+}
+.teahouse .offer { z-index: 0; }
+.teahouse .offer .btn { background: #2a1a0c; color: #f6ead2; border-color: #2a1a0c; }
+.teahouse .offer .btn:disabled { opacity: .45; }
+.teahouse .offer.bought { animation: bought .5s var(--ease) forwards; }
+@keyframes bought { 40% { transform: translateY(-14px) scale(1.04); } to { transform: translateY(-4px); opacity: .45; } }
+.shop-offers.shuffle .offer { animation: deal-in .45s var(--ease) backwards; }
+.shop-offers.shuffle .offer:nth-child(2) { animation-delay: .08s; }
+.shop-offers.shuffle .offer:nth-child(3) { animation-delay: .16s; }
+.shop-offers.shuffle .offer:nth-child(4) { animation-delay: .24s; }
+@keyframes deal-in { from { opacity: 0; transform: translateY(-18px) rotate(-4deg); } }
+.teahouse .gifts .offer { background: linear-gradient(#fff6e0, #f0dcb4); }
+.teahouse .deal { color: #f0c26a; text-align: center; font-size: 15px; }
+.teahouse .owned .item { border-radius: 4px; background: linear-gradient(#d8a86a, #b98549); color: #3a1a08; clip-path: polygon(50% 0, 100% 22%, 100% 100%, 0 100%, 0 22%); }
+.teahouse .bag-line.polishing { padding: 4px 8px; border-radius: 8px; background: rgba(140, 200, 224, .1); }
+
+/* polished stones, on the board, in your hand and in the teahouse */
+.edition-ring { pointer-events: none; }
+.edition-ring.shiny { stroke: #bff3ff; stroke-dasharray: .12 .06; animation: shiny-spin 2.4s linear infinite; filter: drop-shadow(0 0 .04px #9ff); transform-box: fill-box; transform-origin: center; }
+.edition-ring.gold { stroke: #e9b941; }
+@keyframes shiny-spin { to { transform: rotate(360deg); } }
+.edition-mark { font: 700 .2px/1 var(--serif); text-anchor: middle; dominant-baseline: middle; paint-order: stroke; stroke: #1d1b18; stroke-width: .05px; pointer-events: none; }
+.edition-mark.shiny { fill: #bff3ff; }
+.edition-mark.gold { fill: #f3c44a; }
+
+/* what an enemy will do, on a tag under it */
+.intent-tag { fill: rgba(40, 8, 4, .82); pointer-events: none; }
+.intent-text { font: 700 .13px/1 var(--sans); fill: #ffd9cf; text-anchor: middle; dominant-baseline: middle; pointer-events: none; }

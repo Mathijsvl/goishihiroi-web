@@ -9,6 +9,14 @@ public sealed record StoneInfo(string Id, string Name, string Kanji, string Text
 /// <summary>Always on, from the moment you buy it. At most <see cref="Run.CharmSlots"/>.</summary>
 public sealed record CharmInfo(string Id, string Name, string Kanji, string Text, Rarity Rarity, int Price);
 
+/// <summary>Someone selling things between boards, each with a theme of their own, like in The Bazaar.</summary>
+/// <param name="Wares">The stones and charms they can have; none for the polisher and the fortune teller.</param>
+/// <param name="From">The first board after which they can turn up.</param>
+public sealed record MerchantInfo(string Id, string Name, string Kanji, string Line, IReadOnlyList<string> Wares, int From);
+
+/// <summary>A finish on one of your stones, from the polisher (or now and then on a free stone).</summary>
+public sealed record EditionInfo(string Id, string Name, string Kanji, string Text, int Price);
+
 /// <summary>The rule a master board adds.</summary>
 public sealed record MasterInfo(string Id, string Name, string Text);
 
@@ -82,6 +90,33 @@ public static class Catalog
         new("tide", "Rising Tide", "The board gains 3 armour every time a stone is picked up. Poison goes past it."),
     ];
 
+    public static readonly IReadOnlyList<MerchantInfo> Merchants =
+    [
+        new("blades", "The Swordsmith", "刀", "Stones that hit hard.", ["blade", "whet", "thorn", "lightning", "sharp", "momentum", "overkill", "thunderhead"], 1),
+        new("armour", "The Armourer", "鎧", "Stay standing: armour and healing.", ["armour", "heal", "cleanse", "shell", "bulwark", "heart", "lotus", "thorns"], 1),
+        new("poison", "The Herbalist", "毒", "Poison that keeps on hurting.", ["venom", "wither", "sac", "plague", "smoke"], 1),
+        new("fire", "The Fire Seller", "火", "Burn that grows and grows.", ["fire", "oil", "bomb", "bellows", "wildfire", "smoke"], 2),
+        new("tricks", "The Trickster", "奇", "Stones that fire again, and a bigger hand.", ["echo", "mirror", "coin", "first", "last", "whirlwind", "shadow", "pockets", "sleeves", "restless"], 2),
+        new("polisher", "The Stone Polisher", "磨", "Makes one of your stones shine.", [], 2),
+        new("fortune", "The Fortune Teller", "占", "A gamble, or a price in blood.", [], 3),
+    ];
+
+    public static readonly IReadOnlyList<EditionInfo> Editions =
+    [
+        new("shiny", "Shiny", "光", "Fires one more time.", 6),
+        new("gold", "Gold", "金", "+1 coin every time it fires.", 4),
+    ];
+
+    /// <summary>The fortune teller's deals.</summary>
+    public static readonly IReadOnlyList<(string Id, string Name, string Kanji, string Text, int Price)> Deals =
+    [
+        ("blood", "A price in blood", "血", "Lose 10 health. Get a rare stone, shiny.", 0),
+        ("gamble", "The gamble", "賭", "Half the time a legendary charm. Otherwise nothing.", 4),
+    ];
+
+    public static MerchantInfo? Merchant(string? id) => Merchants.FirstOrDefault(m => m.Id == id);
+    public static EditionInfo? Edition(string? id) => Editions.FirstOrDefault(e => e.Id == id);
+
     /// <summary>The bag every run starts with, like a starting deck: plain Blades and Armour, and one Venom.</summary>
     public static readonly IReadOnlyList<string> StartingBag =
         [.. Enumerable.Repeat("blade", 4), .. Enumerable.Repeat("armour", 3), "venom"];
@@ -105,6 +140,23 @@ public static class Catalog
             "kappa" => "Takes away all poison and burn on the board.",
             _ => Stone(kind)?.Text ?? "",
         } + " While enemies wait on the board, you lose 1 health every time a stone is picked up.";
+    }
+
+    /// <summary>What an enemy will do, in a word or two, for its badge on the board.</summary>
+    public static string EnemyIntent(string kind, int board)
+    {
+        var p = EnemyPower(board);
+        return kind switch
+        {
+            "oni" => $"hits {p.Oni}",
+            "snake" => $"poison {p.Snake}",
+            "ember" => $"burn {p.Ember}",
+            "guard" => $"armour {p.Guard}",
+            "priest" => $"heals {p.Priest}",
+            "spider" => "webs next",
+            "kappa" => "washes",
+            _ => "",
+        };
     }
 
     public static StoneInfo? Stone(string id) => Stones.FirstOrDefault(s => s.Id == id);

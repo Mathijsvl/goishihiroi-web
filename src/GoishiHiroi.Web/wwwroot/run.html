@@ -79,32 +79,47 @@
     </section>
 
     <!-- the teahouse, after a board is beaten -->
-    <section class="run-shop" id="screenShop" hidden>
+    <section class="run-shop teahouse" id="screenShop" hidden>
+      <svg class="noren" id="noren" viewBox="0 0 400 96" aria-hidden="true"></svg>
       <h2><span lang="ja">茶屋</span> Teahouse</h2>
       <p class="shop-reward" id="reward"></p>
 
       <div class="shop-rest">
+        <svg class="teapot" viewBox="0 0 60 50" aria-hidden="true">
+          <path class="steam" d="M30 14 q-5 -6 0 -10 q5 -4 0 -10" />
+          <path class="steam s2" d="M38 14 q-5 -6 0 -10 q5 -4 0 -10" />
+          <path class="pot" d="M12 26 q0 -12 18 -12 q18 0 18 12 l0 8 q0 10 -18 10 q-18 0 -18 -10z" />
+          <path class="pot-spout" d="M48 28 q8 -2 10 -10" />
+          <path class="pot-handle" d="M12 26 q-10 2 -6 12 q2 4 6 2" />
+          <ellipse class="pot-lid" cx="30" cy="14" rx="9" ry="3" />
+        </svg>
         <span id="restText"></span>
         <button type="button" class="btn" id="btnRest">Rest</button>
       </div>
 
       <h3>A stone for your bag, free</h3>
-      <div class="shop-offers" id="gifts"></div>
+      <div class="shop-offers gifts" id="gifts"></div>
 
-      <h3>For sale</h3>
-      <div class="shop-offers" id="offers"></div>
-      <div class="shop-row">
-        <button type="button" class="btn" id="btnReroll" data-tip="reroll">Reroll</button>
+      <h3 id="merchantTitle">Who will you visit?</h3>
+      <div class="merchants" id="merchants"></div>
+      <div class="stall" id="stall" hidden>
+        <div class="stall-sign" id="stallSign"></div>
+        <div class="counter">
+          <div class="shop-offers" id="offers"></div>
+        </div>
+        <div class="shop-row">
+          <button type="button" class="btn" id="btnReroll" data-tip="reroll">Reroll</button>
+        </div>
       </div>
+      <p class="run-note deal" id="shopNote" aria-live="polite"></p>
 
       <h3>Your charms</h3>
       <div class="shop-owned" id="owned"></div>
 
       <h3 id="bagTitle">Your bag</h3>
-      <p class="shop-hint">You draw your hand from all of these. A thinner bag draws your best stones more often; you can take out one stone per visit.</p>
+      <p class="shop-hint" id="bagHint">You draw your hand from all of these. A thinner bag draws your best stones more often; you can take out one stone per visit.</p>
       <div class="bag-list" id="bagList"></div>
 
-      <p class="run-note" id="shopNote" aria-live="polite"></p>
       <div class="shop-row shop-go">
         <button type="button" class="btn btn-primary" id="btnContinue">On to the next board</button>
       </div>

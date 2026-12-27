@@ -27,6 +27,7 @@
     reward: $('reward'), restText: $('restText'), rest: $('btnRest'),
     gifts: $('gifts'), offers: $('offers'), owned: $('owned'), bagTitle: $('bagTitle'), bagList: $('bagList'),
     reroll: $('btnReroll'), shopNote: $('shopNote'),
+    merchants: $('merchants'), stall: $('stall'), stallSign: $('stallSign'), merchantTitle: $('merchantTitle'), noren: $('noren'),
     endSeal: $('endSeal'), endTitle: $('endTitle'), endText: $('endText'), stats: $('stats'),
     abandon: $('btnAbandon'),
   };
@@ -153,7 +154,7 @@
     return node;
   }
 
-  function drawStone(parent, k, x, y) {
+  function drawStone(parent, k, x, y, edition = null, intent = false) {
     const enemy = kind(k).enemy;
     const r = 0.42;
     if (k === 'fire' || k === 'ember') svg('circle', { cx: x, cy: y, r: 0.62, fill: 'url(#fire-glow)', class: 'glow' }, parent);
@@ -211,11 +212,25 @@
       const t = svg('text', { class: 'stone-mark', x, y: y + 0.12, fill: INK[k] ?? '#f6f1e6' }, parent);
       t.textContent = kind(k).kanji;
     }
+    // a polished stone: a shimmering ring (shiny) or a gold one, with a small mark
+    if (edition) {
+      svg('circle', { class: `edition-ring ${edition}`, cx: x, cy: y, r: r + 0.07, fill: 'none', 'stroke-width': 0.06 }, parent);
+      const mark = svg('text', { class: `edition-mark ${edition}`, x: x + 0.3, y: y - 0.28 }, parent);
+      mark.textContent = edition === 'gold' ? '金' : '光';
+    }
+    // what an enemy will do, on a little tag under it, so you can read the board at a glance
+    if (intent && enemy && kind(k).intent) {
+      const label = kind(k).intent;
+      const w = 0.09 * label.length + 0.14;
+      svg('rect', { class: 'intent-tag', x: x - w / 2, y: y + 0.36, width: w, height: 0.2, rx: 0.06 }, parent);
+      const t = svg('text', { class: 'intent-text', x, y: y + 0.465 }, parent);
+      t.textContent = label;
+    }
   }
 
-  function stoneIcon(k) {
-    const icon = svg('svg', { viewBox: '-0.5 -0.5 1 1', class: 'stone-icon', 'aria-hidden': 'true' });
-    drawStone(icon, k, 0, 0);
+  function stoneIcon(k, edition = null) {
+    const icon = svg('svg', { viewBox: '-0.56 -0.56 1.12 1.12', class: 'stone-icon', 'aria-hidden': 'true' });
+    drawStone(icon, k, 0, 0, edition);
     return icon;
   }
 
@@ -244,6 +259,37 @@
   }
 
   let pathDamage = 0;
+  let polishing = null;
+  /** The wares are laid out on the counter one by one (on a visit and a reroll). */
+  function deal() {
+    el.offers.classList.add('shuffle');
+    setTimeout(() => el.offers.classList.remove('shuffle'), 1200);
+  } // the polisher's offer chosen, waiting for a stone
+
+  /** The noren curtain over the teahouse door, with paper lanterns either side. */
+  function drawNoren() {
+    if (el.noren.childElementCount) return;
+    const rod = svg('rect', { class: 'noren-rod', x: 40, y: 4, width: 320, height: 6, rx: 3 }, el.noren);
+    void rod;
+    const letters = ['', '茶', '屋', ''];
+    for (let i = 0; i < 4; i++) {
+      const g = svg('g', { class: `noren-panel p${i}` }, el.noren);
+      svg('path', { class: 'noren-cloth', d: `M${52 + i * 74},8 h70 v66 q-35 8 -70 0z` }, g);
+      if (letters[i]) {
+        const t = svg('text', { class: 'noren-letter', x: 87 + i * 74, y: 52 }, g);
+        t.textContent = letters[i];
+      }
+    }
+    for (const x of [22, 378]) {
+      const g = svg('g', { class: 'lantern' }, el.noren);
+      svg('line', { x1: x, y1: 0, x2: x, y2: 14, class: 'lantern-cord' }, g);
+      svg('ellipse', { class: 'lantern-glow', cx: x, cy: 44, rx: 26, ry: 32 }, g);
+      svg('ellipse', { class: 'lantern-body', cx: x, cy: 44, rx: 15, ry: 28 }, g);
+      for (const dy of [-16, -6, 4, 14]) svg('line', { class: 'lantern-rib', x1: x - Math.sqrt(1 - (dy / 28) ** 2) * 15, y1: 44 + dy, x2: x + Math.sqrt(1 - (dy / 28) ** 2) * 15, y2: 44 + dy }, g);
+      svg('rect', { class: 'lantern-cap', x: x - 8, y: 14, width: 16, height: 4, rx: 1 }, g);
+      svg('rect', { class: 'lantern-cap', x: x - 8, y: 70, width: 16, height: 4, rx: 1 }, g);
+    }
+  }
   function setTally(n, bump) {
     if (!layers.tally) return;
     layers.tally.textContent = n > 0 ? `${fmt(n)} damage this path` : '';
@@ -296,7 +342,7 @@
       else if (walking && path.length) cls.push('blocked');
       const g = svg('g', { class: cls.join(' '), 'data-key': k, 'data-tip': `stone:${k}`, role: 'button', 'aria-label': `${kind(p.kind).name}, column ${x + 1}, row ${y + 1}` }, layers.stones);
       svg('circle', { class: 'target-ring', cx: x, cy: y, r: 0.52 }, g);
-      drawStone(g, p.kind, x, y);
+      drawStone(g, p.kind, x, y, p.edition, !walking);
     }
     el.board.classList.toggle('started', walking && path.length > 0);
     el.board.classList.toggle('show-targets', walking);
@@ -327,7 +373,7 @@
       const what = document.createElement('span');
       what.className = 'hand-what';
       what.textContent = SHORT[s.kind]?.() ?? '';
-      b.append(stoneIcon(s.kind), name, what);
+      b.append(stoneIcon(s.kind, s.edition), name, what);
       b.addEventListener('click', () => {
         selected = selected === s.id ? null : s.id;
         say(selected === null ? '' : 'Tap an empty point to place it.');
@@ -454,7 +500,7 @@
     if (moves().length === 0) { pathDamage = 0; setTally(0); }
     try {
       const { result, run: next } = await call('/step', { x, y });
-      sound.pick(moves().length + 1);
+      sound.pick(moves().length + 1, picked);
       if (picked) burst(x, y, picked);
       // show the stone gone and the path grown, then what it did
       const prevRun = run;
@@ -646,11 +692,16 @@
 
   function offerCard(o, button, onClick) {
     const card = document.createElement('div');
-    card.className = `offer ${o.item.tag}${o.sold ? ' sold' : ''}`;
+    card.className = `offer ${o.item.tag} offer-${o.kind}${o.sold ? ' sold' : ''}`;
     const head = document.createElement('div');
     head.className = 'offer-head';
-    if (o.kind === 'stone') head.appendChild(stoneIcon(o.item.id));
-    else {
+    if (o.kind === 'stone') {
+      // a stone sits in a little bowl
+      const bowl = document.createElement('span');
+      bowl.className = 'bowl';
+      bowl.appendChild(stoneIcon(o.item.id, o.edition));
+      head.appendChild(bowl);
+    } else {
       const kanji = document.createElement('span');
       kanji.className = 'offer-kanji';
       kanji.lang = 'ja';
@@ -660,7 +711,7 @@
     const titles = document.createElement('div');
     const kindLine = document.createElement('div');
     kindLine.className = 'offer-kind';
-    kindLine.textContent = `${o.item.tag} ${o.kind}`;
+    kindLine.textContent = o.kind === 'polish' ? 'polish' : o.kind === 'deal' ? 'a deal' : `${o.edition ? `${o.edition} ` : ''}${o.item.tag} ${o.kind}`;
     const name = document.createElement('div');
     name.className = 'offer-name';
     name.textContent = o.item.name;
@@ -674,7 +725,7 @@
     b.className = 'btn';
     b.textContent = button.text;
     b.disabled = button.disabled;
-    b.addEventListener('click', onClick);
+    b.addEventListener('click', () => { if (!b.disabled) { card.classList.add('bought'); onClick(); } });
     card.append(head, text, b);
     return card;
   }
@@ -691,11 +742,63 @@
       () => shopAct('/gift', { slot: o.slot }))));
     el.gifts.classList.toggle('done', !!shop.gifts[0]?.sold);
 
-    el.offers.replaceChildren(...shop.offers.map((o) => offerCard(o,
-      { text: o.sold ? 'Bought' : `Buy · ${o.price} 文`, disabled: o.sold || run.coins < o.price },
-      () => shopAct('/buy', { slot: o.slot }))));
-    el.reroll.textContent = `Reroll · ${shop.rerollCost} 文`;
-    el.reroll.disabled = run.coins < shop.rerollCost;
+    // the merchants on offer, or the one you chose, with their wares on the counter
+    drawNoren();
+    const m = shop.merchant;
+    el.merchantTitle.textContent = m ? 'At the stall' : `Who will you visit? Choose one of ${shop.merchants.length}.`;
+    el.merchants.hidden = !!m;
+    el.stall.hidden = !m;
+    if (!m) {
+      polishing = null;
+      el.merchants.replaceChildren(...shop.merchants.map((mer) => {
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.className = `merchant m-${mer.id}`;
+        const awning = document.createElement('span');
+        awning.className = 'awning';
+        const sign = document.createElement('span');
+        sign.className = 'merchant-kanji';
+        sign.lang = 'ja';
+        sign.textContent = mer.kanji;
+        const name = document.createElement('span');
+        name.className = 'merchant-name';
+        name.textContent = mer.name;
+        const line = document.createElement('span');
+        line.className = 'merchant-line';
+        line.textContent = mer.line;
+        b.append(awning, sign, name, line);
+        b.addEventListener('click', () => { sound.bell(); deal(); shopAct('/visit', { id: mer.id }); });
+        return b;
+      }));
+    } else {
+      el.stall.className = `stall m-${m.id}`;
+      el.stallSign.replaceChildren();
+      const k = document.createElement('span');
+      k.className = 'merchant-kanji';
+      k.lang = 'ja';
+      k.textContent = m.kanji;
+      const t = document.createElement('span');
+      const b = document.createElement('b');
+      b.textContent = m.name;
+      t.append(b, ` · ${m.line}`);
+      el.stallSign.append(k, t);
+      el.offers.replaceChildren(...shop.offers.map((o) => offerCard(o,
+        o.kind === 'polish'
+          ? { text: o.sold ? 'Done' : polishing === o.slot ? 'Now choose a stone below' : `Polish · ${o.price} 文`, disabled: o.sold || run.coins < o.price }
+          : o.kind === 'deal'
+            ? { text: o.sold ? 'Done' : o.price ? `Accept · ${o.price} 文` : 'Accept', disabled: o.sold || run.coins < o.price }
+            : { text: o.sold ? 'Bought' : `Buy · ${o.price} 文`, disabled: o.sold || run.coins < o.price },
+        () => {
+          if (o.kind === 'polish') { polishing = o.slot; renderShop(); el.bagList.scrollIntoView({ behavior: 'smooth', block: 'center' }); return; }
+          sound.coins();
+          shopAct('/buy', { slot: o.slot });
+        })));
+      const canReroll = !['polisher', 'fortune'].includes(m.id);
+      el.reroll.hidden = !canReroll;
+      el.reroll.textContent = `Reroll · ${shop.rerollCost} 文`;
+      el.reroll.disabled = run.coins < shop.rerollCost;
+    }
+    if (shop.deal) el.shopNote.textContent = shop.deal;
 
     el.owned.replaceChildren();
     if (run.charms.length === 0) {
@@ -728,13 +831,38 @@
     el.bagList.replaceChildren();
     const byKind = new Map();
     for (const s of run.bag) byKind.set(s.kind, [...(byKind.get(s.kind) ?? []), s]);
+    // while polishing, every stone is its own line, with a button to polish it
+    if (polishing !== null) {
+      for (const st of run.bag) {
+        const line = document.createElement('div');
+        line.className = 'bag-line polishing';
+        line.appendChild(stoneIcon(st.kind, st.edition));
+        const text = document.createElement('span');
+        const b = document.createElement('b');
+        b.textContent = kind(st.kind).name;
+        text.append(b, st.edition ? ` · already ${st.edition}` : '');
+        const go = document.createElement('button');
+        go.type = 'button';
+        go.className = 'btn btn-primary';
+        go.textContent = 'Polish this one';
+        go.disabled = !!st.edition && st.edition === shop.offers[polishing]?.item.id;
+        go.addEventListener('click', () => { const slot = polishing; polishing = null; sound.chime(); shopAct('/buy', { slot, stone: st.id }); });
+        line.append(text, go);
+        el.bagList.appendChild(line);
+      }
+      $('btnContinue').textContent = run.board + 1 === run.boards ? 'On to the last board' : 'On to the next board';
+      return;
+    }
     for (const [k, list] of byKind) {
       const line = document.createElement('div');
       line.className = 'bag-line';
-      line.appendChild(stoneIcon(k));
+      const shown = list.find((x) => x.edition) ?? list[0];
+      line.appendChild(stoneIcon(k, shown.edition));
       const text = document.createElement('span');
       const b = document.createElement('b');
       b.textContent = `${list.length} × ${kind(k).name}`;
+      const polished = list.filter((x) => x.edition).map((x) => x.edition);
+      if (polished.length) b.textContent += ` (${polished.join(', ')})`;
       text.append(b, ` · ${kind(k).text}`);
       const out = document.createElement('button');
       out.type = 'button';
@@ -940,31 +1068,110 @@
 
   // ---------------------------------------------------------------- sound (made on the fly, like the game's)
 
+  // Sounds, made on the fly: every kind of stone has its own, and a long path climbs in pitch.
   const sound = (() => {
     let ctx = null;
+    let master = null;
     const on = () => localStorage.getItem('gh.sound') !== 'off';
-    function tone(freq, ms, type = 'sine', gain = 0.06) {
-      if (!on()) return;
+    function audio() {
+      if (!on()) return null;
       try {
-        ctx = ctx || new (window.AudioContext || window.webkitAudioContext)();
-        const o = ctx.createOscillator();
-        const g = ctx.createGain();
-        o.type = type;
-        o.frequency.value = freq;
-        g.gain.setValueAtTime(gain, ctx.currentTime);
-        g.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + ms / 1000);
-        o.connect(g).connect(ctx.destination);
-        o.start();
-        o.stop(ctx.currentTime + ms / 1000);
-      } catch { /* no sound then */ }
+        if (!ctx) {
+          ctx = new (window.AudioContext || window.webkitAudioContext)();
+          master = ctx.createGain();
+          master.gain.value = 0.8;
+          master.connect(ctx.destination);
+        }
+        if (ctx.state === 'suspended') ctx.resume();
+        return ctx;
+      } catch { return null; }
     }
+    /** A tone that can glide: from freq to `to` over ms. */
+    function tone(freq, ms, type = 'sine', gain = 0.06, to = null, delay = 0) {
+      const c = audio();
+      if (!c) return;
+      const t0 = c.currentTime + delay / 1000;
+      const o = c.createOscillator();
+      const g = c.createGain();
+      o.type = type;
+      o.frequency.setValueAtTime(freq, t0);
+      if (to) o.frequency.exponentialRampToValueAtTime(to, t0 + ms / 1000);
+      g.gain.setValueAtTime(0.0001, t0);
+      g.gain.exponentialRampToValueAtTime(gain, t0 + 0.008);
+      g.gain.exponentialRampToValueAtTime(0.0001, t0 + ms / 1000);
+      o.connect(g).connect(master);
+      o.start(t0);
+      o.stop(t0 + ms / 1000 + 0.02);
+    }
+    /** A burst of filtered noise: slashes, whooshes, booms. */
+    function noise(ms, filter = 'bandpass', freq = 1200, gain = 0.08, to = null, delay = 0, q = 1) {
+      const c = audio();
+      if (!c) return;
+      const t0 = c.currentTime + delay / 1000;
+      const buffer = c.createBuffer(1, Math.ceil(c.sampleRate * ms / 1000), c.sampleRate);
+      const data = buffer.getChannelData(0);
+      for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1;
+      const src = c.createBufferSource();
+      src.buffer = buffer;
+      const f = c.createBiquadFilter();
+      f.type = filter;
+      f.Q.value = q;
+      f.frequency.setValueAtTime(freq, t0);
+      if (to) f.frequency.exponentialRampToValueAtTime(to, t0 + ms / 1000);
+      const g = c.createGain();
+      g.gain.setValueAtTime(gain, t0);
+      g.gain.exponentialRampToValueAtTime(0.0001, t0 + ms / 1000);
+      src.connect(f).connect(g).connect(master);
+      src.start(t0);
+    }
+    const STONE = {
+      blade: () => { noise(130, 'highpass', 2500, 0.09, 6000); tone(1800, 90, 'triangle', 0.02, 900); },
+      armour: () => { tone(380, 160, 'square', 0.025, 360); tone(760, 120, 'triangle', 0.03, null, 10); noise(60, 'bandpass', 3000, 0.04); },
+      guard: () => { tone(300, 180, 'square', 0.025, 280); noise(60, 'bandpass', 2500, 0.04); },
+      venom: () => { for (let i = 0; i < 3; i++) tone(260 + Math.random() * 200, 70, 'sine', 0.05, 520 + Math.random() * 200, i * 55); },
+      snake: () => { noise(260, 'highpass', 4000, 0.03, 7000); tone(200, 120, 'sine', 0.04, 140, 60); },
+      fire: () => { noise(360, 'lowpass', 400, 0.1, 2400); },
+      ember: () => { noise(320, 'lowpass', 300, 0.08, 1500); tone(120, 200, 'sawtooth', 0.02); },
+      oil: () => { tone(180, 160, 'sine', 0.05, 90); noise(200, 'lowpass', 500, 0.05, 1800, 80); },
+      heal: () => { tone(880, 260, 'sine', 0.04); tone(1320, 300, 'sine', 0.03, null, 70); },
+      priest: () => { tone(660, 260, 'sine', 0.035); tone(990, 300, 'sine', 0.025, null, 70); },
+      cleanse: () => { noise(240, 'bandpass', 3000, 0.05, 8000, 0, 3); tone(1200, 200, 'sine', 0.02); },
+      kappa: () => { noise(260, 'bandpass', 900, 0.06, 2200, 0, 2); },
+      lightning: () => { noise(90, 'highpass', 5000, 0.12); noise(420, 'lowpass', 900, 0.08, 120, 60); },
+      bomb: () => { noise(520, 'lowpass', 900, 0.16, 60); tone(80, 380, 'sine', 0.08, 40); },
+      thorn: () => { tone(1400, 50, 'square', 0.02); tone(1100, 50, 'square', 0.02, null, 45); },
+      echo: () => { for (let i = 0; i < 3; i++) tone(700, 120, 'triangle', 0.04 / (i + 1), null, i * 110); },
+      mirror: () => { tone(1600, 200, 'sine', 0.03, 2400); tone(2000, 220, 'sine', 0.02, 3000, 60); },
+      whet: () => { noise(220, 'bandpass', 3500, 0.06, 5000, 0, 4); },
+      wither: () => { tone(400, 400, 'sawtooth', 0.02, 120); },
+      coin: () => { tone(2200, 80, 'square', 0.02); tone(2900, 120, 'square', 0.02, null, 60); },
+      oni: () => { tone(110, 260, 'sawtooth', 0.06, 70); noise(160, 'lowpass', 600, 0.08); },
+      spider: () => { for (let i = 0; i < 4; i++) tone(1800 - i * 200, 40, 'square', 0.012, null, i * 35); },
+    };
     return {
-      pick: (n) => tone(420 + Math.min(n, 24) * 14, 70, 'triangle'),
-      place: () => tone(300, 60, 'sine', 0.05),
+      // picking a stone: its own sound, over a soft click that climbs as the path grows
+      pick: (n, k) => { tone(420 + Math.min(n, 24) * 18, 60, 'triangle', 0.03); STONE[k]?.(); },
+      place: () => { tone(300, 60, 'sine', 0.05); noise(40, 'bandpass', 1800, 0.03); },
       reject: () => tone(140, 120, 'square', 0.03),
-      boom: (n) => { tone(90, 260, 'sawtooth', 0.05); if (n >= 40) setTimeout(() => tone(60, 380, 'square', 0.04), 80); },
-      event: (k) => tone({ damage: 520, hurt: 150, heal: 660, armour: 440 }[k] ?? 360, 70, k === 'hurt' ? 'square' : 'triangle', 0.035),
-      win: () => { tone(523, 160); setTimeout(() => tone(659, 160), 100); setTimeout(() => tone(784, 260), 200); },
+      boom: (n) => {
+        noise(600, 'lowpass', 1200, 0.14, 50);
+        tone(90, 400, 'sine', 0.09, 40);
+        if (n >= 40) tone(60, 600, 'square', 0.03, 30, 80);
+        if (n >= 100) [523, 659, 784, 1046].forEach((f, i) => tone(f, 420, 'triangle', 0.04, null, 180 + i * 70)); // a fanfare
+      },
+      event: (k) => {
+        if (k === 'hurt') { tone(150, 140, 'square', 0.035, 90); noise(90, 'lowpass', 500, 0.05); }
+        else if (k === 'turn' || k === 'mirror') tone(520, 180, 'triangle', 0.04, 1040);
+        else if (k === 'coins') tone(2400, 90, 'square', 0.015);
+        else tone({ damage: 520, heal: 660, armour: 440 }[k] ?? 360, 60, 'triangle', 0.025);
+      },
+      win: () => { [523, 659, 784, 1046].forEach((f, i) => tone(f, 260, 'triangle', 0.05, null, i * 100)); },
+      // the teahouse
+      bell: () => { tone(1568, 900, 'sine', 0.04); tone(2350, 700, 'sine', 0.015, null, 5); },
+      coins: () => { [2600, 3100, 2800].forEach((f, i) => tone(f, 110, 'square', 0.015, null, i * 70)); },
+      chime: () => { [1046, 1318, 1568, 2093].forEach((f, i) => tone(f, 380, 'sine', 0.03, null, i * 80)); },
+      pour: () => { noise(700, 'bandpass', 800, 0.04, 1600, 0, 2); },
+      shuffle: () => { for (let i = 0; i < 5; i++) noise(50, 'highpass', 2500, 0.04, null, i * 60); },
     };
   })();
 
@@ -998,8 +1205,8 @@
   $('btnBegin').addEventListener('click', () => act('/start', {}));
   $('btnAgain').addEventListener('click', () => act('/start', {}));
   $('btnContinue').addEventListener('click', () => shopAct('/continue', {}));
-  el.reroll.addEventListener('click', () => shopAct('/reroll', {}));
-  el.rest.addEventListener('click', () => shopAct('/rest', {}));
+  el.reroll.addEventListener('click', () => { sound.shuffle(); deal(); shopAct('/reroll', {}); });
+  el.rest.addEventListener('click', () => { sound.pour(); shopAct('/rest', {}); });
   el.bag.addEventListener('click', () => tips.show(el.bag));
   el.abandon.addEventListener('click', async () => {
     if (!confirm('Abandon this journey?')) return;

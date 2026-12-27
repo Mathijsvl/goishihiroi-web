@@ -81,7 +81,9 @@ public static class RunApi
         run.MapPost("/gift", (SlotRequest body, HttpContext http, RunStore runs, IProgressStore store) =>
             With(http, runs, store, r => Answer(r, r.TakeGift(body.Slot))));
         run.MapPost("/buy", (SlotRequest body, HttpContext http, RunStore runs, IProgressStore store) =>
-            With(http, runs, store, r => Answer(r, r.Buy(body.Slot))));
+            With(http, runs, store, r => Answer(r, r.Buy(body.Slot, body.Stone))));
+        run.MapPost("/visit", (SellRequest body, HttpContext http, RunStore runs, IProgressStore store) =>
+            With(http, runs, store, r => Answer(r, r.Visit(body.Id ?? ""))));
         run.MapPost("/sell", (SellRequest body, HttpContext http, RunStore runs, IProgressStore store) =>
             With(http, runs, store, r => Answer(r, r.Sell(body.Id ?? ""))));
         run.MapPost("/rest", (HttpContext http, RunStore runs, IProgressStore store) =>
@@ -116,23 +118,46 @@ public static class RunApi
         return new RunDto(
             r.Phase.ToString().ToLowerInvariant(), r.BoardNumber, Run.Boards, r.Coins, r.Health, r.MaxHealth, r.Seed,
             r.Charms.Select(id => Charm(id, Run.SellPrice(id))).ToArray(), Run.CharmSlots,
-            r.Bag.Select(s => new HandDto(s.Id, s.Kind)).OrderBy(s => s.Kind).ToArray(),
+            r.Bag.Select(s => new HandDto(s.Id, s.Kind, s.Edition)).OrderBy(s => s.Kind).ToArray(),
             new BoardDto(
                 b.Number, b.Size, b.MaxHealth, b.Tries, r.HandSizeNow, b.RedrawsLeft, r.DrawPile.Count + r.Discards.Count,
-                b.Layout.Select(kv => new PieceDto(kv.Key.X, kv.Key.Y, kv.Value.Kind, kv.Value.Stone, kv.Value.Enemy)).ToArray(),
-                b.Hand.Select(id => new HandDto(id, r.Stone(id)!.Kind)).ToArray(),
+                b.Layout.Select(kv => new PieceDto(kv.Key.X, kv.Key.Y, kv.Value.Kind, kv.Value.Stone, kv.Value.Enemy,
+                    kv.Value.Stone is { } id ? r.Stone(id)?.Edition : null)).ToArray(),
+                b.Hand.Select(id => new HandDto(id, r.Stone(id)!.Kind, r.Stone(id)!.Edition)).ToArray(),
                 master is null ? null : new MasterDto(master.Name, master.Text),
                 p is null ? null : new PathDto(
                     p.Moves.Select(c => new[] { c.X, c.Y }).ToArray(),
                     p.BoardHealth, p.BoardArmour, p.BoardPoison, p.BoardBurn, p.Armour, p.Poison, p.Burn)),
             r.Phase == RunPhase.Shop
                 ? new ShopDto(
-                    r.Gifts.Select((id, i) => new OfferDto(i, "stone", Stone(id), 0, r.GiftTaken)).ToArray(),
-                    r.Shop.Select((o, i) => new OfferDto(i, o.Kind, o.Kind == "charm" ? Charm(o.Id, o.Price) : Stone(o.Id), o.Price, o.Sold)).ToArray(),
-                    r.RerollCost, Run.RestCost, Run.RestHealth, Run.RemoveCost, Run.SmallestBag, r.RemovedThisVisit, r.LastReward)
+                    r.Gifts.Select((id, i) => new OfferDto(i, "stone", Stone(id), 0, r.GiftTaken, r.GiftEditions.ElementAtOrDefault(i))).ToArray(),
+                    r.Shop.Select((o, i) => new OfferDto(i, o.Kind, Item(o), o.Price, o.Sold, null)).ToArray(),
+                    r.RerollCost, Run.RestCost, Run.RestHealth, Run.RemoveCost, Run.SmallestBag, r.RemovedThisVisit, r.LastReward,
+                    r.Merchants.Select(MerchantOf).ToArray(), r.Merchant is null ? null : MerchantOf(r.Merchant), r.LastDeal)
                 : null,
             new SummaryDto(r.BoardsWon, r.Tries, r.FirstTry),
             KindsOn(r.BoardNumber));
+    }
+
+    private static MerchantDto MerchantOf(string id)
+    {
+        var m = Catalog.Merchant(id)!;
+        return new MerchantDto(m.Id, m.Name, m.Kanji, m.Line);
+    }
+
+    private static ItemDto Item(ShopOffer o)
+    {
+        switch (o.Kind)
+        {
+            case "charm": return Charm(o.Id, o.Price);
+            case "polish":
+                var e = Catalog.Edition(o.Id)!;
+                return new ItemDto(e.Id, e.Name, e.Kanji, $"Polish one of your stones: {e.Text.ToLowerInvariant()}", "rare", e.Price);
+            case "deal":
+                var d = Catalog.Deals.First(x => x.Id == o.Id);
+                return new ItemDto(d.Id, d.Name, d.Kanji, d.Text, "legendary", d.Price);
+            default: return Stone(o.Id);
+        }
     }
 
     private static ItemDto Stone(string id)
@@ -149,11 +174,12 @@ public static class RunApi
 
     /// <summary>What every kind of stone is, for the page to draw and explain; enemy numbers as on this board.</summary>
     private static Dictionary<string, KindDto> KindsOn(int board) => Catalog.Stones
-        .ToDictionary(s => s.Id, s => new KindDto(s.Id, s.Name, s.Kanji, s.Enemy ? Catalog.EnemyText(s.Id, board) : s.Text, s.Enemy));
+        .ToDictionary(s => s.Id, s => new KindDto(s.Id, s.Name, s.Kanji, s.Enemy ? Catalog.EnemyText(s.Id, board) : s.Text, s.Enemy,
+            s.Enemy ? Catalog.EnemyIntent(s.Id, board) : null));
 
     private sealed record SpotRequest(int? X, int? Y);
     private sealed record PlaceRequest(int Stone, int X, int Y);
-    private sealed record SlotRequest(int Slot);
+    private sealed record SlotRequest(int Slot, int? Stone);
     private sealed record SellRequest(string? Id);
     private sealed record RemoveRequest(int Stone);
 
@@ -166,16 +192,20 @@ public static class RunApi
         PieceDto[] Pieces, HandDto[] Hand,
         MasterDto? Master, PathDto? Path);
     // A stone on the board: Stone is its id in your bag (null for enemy stones).
-    private sealed record PieceDto(int X, int Y, string Kind, int? Stone, bool Enemy);
-    private sealed record HandDto(int Id, string Kind);
+    private sealed record PieceDto(int X, int Y, string Kind, int? Stone, bool Enemy, string? Edition);
+    private sealed record HandDto(int Id, string Kind, string? Edition);
     private sealed record PathDto(int[][] Moves, int BoardHealth, int BoardArmour, int BoardPoison, int BoardBurn,
         int Armour, int Poison, int Burn);
-    private sealed record KindDto(string Id, string Name, string Kanji, string Text, bool Enemy);
+    // Intent: what an enemy will do, in a word or two, shown under it on the board.
+    private sealed record KindDto(string Id, string Name, string Kanji, string Text, bool Enemy, string? Intent);
+    private sealed record MerchantDto(string Id, string Name, string Kanji, string Line);
     private sealed record MasterDto(string Name, string Text);
     // Tag: the rarity.
     private sealed record ItemDto(string Id, string Name, string Kanji, string Text, string Tag, int Price);
     private sealed record ShopDto(OfferDto[] Gifts, OfferDto[] Offers, int RerollCost, int RestCost, int RestHealth,
-        int RemoveCost, int SmallestBag, bool Removed, string? Reward);
-    private sealed record OfferDto(int Slot, string Kind, ItemDto Item, int Price, bool Sold);
+        int RemoveCost, int SmallestBag, bool Removed, string? Reward,
+        MerchantDto[] Merchants, MerchantDto? Merchant, string? Deal);
+    // Kind: stone, charm, polish (pick a stone of yours) or deal (the fortune teller's).
+    private sealed record OfferDto(int Slot, string Kind, ItemDto Item, int Price, bool Sold, string? Edition);
     private sealed record SummaryDto(int BoardsWon, int Tries, int FirstTry);
 }

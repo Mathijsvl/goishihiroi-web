@@ -7,6 +7,7 @@ public sealed class BagStone
 {
     public required int Id { get; init; }
     public required string Kind { get; init; }
+    public string? Edition { get; set; }   // shiny or gold, from the polisher
 }
 
 /// <summary>A stone on the board: one of yours (with its id in your bag) or an enemy stone.</summary>
@@ -161,6 +162,11 @@ public static class Fight
         {
             if (++fires > 200) return;
             var p = path.Picked[i];
+            if (p.Stone is { } own && run.Stone(own)?.Edition == "gold")
+            {
+                path.Coins++;
+                Event("coins", 1, "Gold");
+            }
             switch (p.Kind)
             {
                 case "blade": Damage(5 + (has("sharp") ? 2 : 0) + path.Whet + bonus, label); break;
@@ -262,6 +268,11 @@ public static class Fight
         {
             times <<= Math.Min(mirrors, 6);
             Event("mirror", times, $"Mirror: fires {times}×");
+        }
+        if (!webbed && piece.Stone is { } mine && run.Stone(mine)?.Edition == "shiny")
+        {
+            times++;
+            Event("mirror", times, $"Shiny: fires {times}×");
         }
         for (var t = 0; t < times; t++) Fire(index, t == 0 ? null : "Again");
         if (!webbed && first && has("first")) Fire(index, "First Strike");

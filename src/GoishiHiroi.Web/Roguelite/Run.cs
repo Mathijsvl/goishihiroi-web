@@ -58,6 +58,10 @@ public sealed class Run
 
     // the teahouse
     public List<string> Gifts { get; } = [];
+    public List<string?> GiftEditions { get; } = [];
+    public List<string> Merchants { get; } = [];   // the ones you can visit this stop
+    public string? Merchant { get; private set; }   // the one you chose
+    public string? LastDeal { get; private set; }   // what the fortune teller's gamble gave
     public bool GiftTaken { get; private set; }
     public List<ShopOffer> Shop { get; } = [];
     public int RerollCost { get; private set; }
@@ -88,7 +92,7 @@ public sealed class Run
         5 => (6, 3, 100),
         6 => (6, 4, 140),
         7 => (6, 4, 190),
-        _ => (6, 5, 260),
+        _ => (6, 5, 240),
     };
 
     public int HandSizeNow => HandSize + (Charms.Contains("pockets") ? 1 : 0) + (Charms.Contains("sleeves") ? 2 : 0);
@@ -255,22 +259,51 @@ public sealed class Run
         GiftTaken = false;
         Gifts.Clear();
         Gifts.AddRange(Different(3));
-        StockShop();
+        GiftEditions.Clear();
+        // now and then a free stone comes shiny, from the second stop on
+        GiftEditions.AddRange(Gifts.Select(_ => BoardNumber >= 2 && _random.Next(6) == 0 ? "shiny" : null));
+        Shop.Clear();
+        Merchant = null;
+        LastDeal = null;
+        // two merchants to choose from (three later), only the simpler ones at first
+        Merchants.Clear();
+        Merchants.AddRange(Catalog.Merchants.Where(m => m.From <= BoardNumber).OrderBy(_ => _random.Next())
+            .Take(BoardNumber >= 3 ? 3 : 2).Select(m => m.Id));
     }
 
     // ---------------------------------------------------------------- the teahouse
 
+    /// <summary>Visits one of the merchants on offer: their wares go on the counter.</summary>
+    public string? Visit(string merchant)
+    {
+        if (Phase != RunPhase.Shop) return "The teahouse is closed.";
+        if (Merchant is not null) return "You already chose a merchant.";
+        if (!Merchants.Contains(merchant)) return "That merchant isn’t here.";
+        Merchant = merchant;
+        StockShop();
+        return null;
+    }
+
     private void StockShop()
     {
         Shop.Clear();
-        var charms = Catalog.Charms.Where(c => !Charms.Contains(c.Id)).ToList();
-        for (var i = 0; i < 2 && charms.Count > 0; i++)
+        switch (Merchant)
         {
-            var charm = ByRarity(charms, c => c.Rarity);
-            charms.Remove(charm);
-            Shop.Add(new ShopOffer("charm", charm.Id, charm.Price));
+            case "polisher":
+                foreach (var e in Catalog.Editions) Shop.Add(new ShopOffer("polish", e.Id, e.Price));
+                return;
+            case "fortune":
+                foreach (var d in Catalog.Deals) Shop.Add(new ShopOffer("deal", d.Id, d.Price));
+                return;
         }
-        foreach (var id in Different(2)) Shop.Add(new ShopOffer("stone", id, Catalog.Stone(id)!.Price));
+        var wares = Catalog.Merchant(Merchant)!.Wares.Where(id => !Charms.Contains(id)).ToList();
+        Rarity RarityOf(string id) => Catalog.Stone(id)?.Rarity ?? Catalog.Charm(id)!.Rarity;
+        for (var i = 0; i < 4 && wares.Count > 0; i++)
+        {
+            var id = ByRarity(wares, RarityOf);
+            wares.Remove(id);
+            Shop.Add(Catalog.Stone(id) is { } s ? new ShopOffer("stone", id, s.Price) : new ShopOffer("charm", id, Catalog.Charm(id)!.Price));
+        }
     }
 
     /// <summary>A few different kinds of stone, the rarer ones less often.</summary>
@@ -301,18 +334,30 @@ public sealed class Run
         if (Phase != RunPhase.Shop) return "The teahouse is closed.";
         if (GiftTaken) return "You already took one.";
         if (slot < 0 || slot >= Gifts.Count) return "That isn’t on offer.";
-        AddStone(Gifts[slot]);
+        AddStone(Gifts[slot]).Edition = GiftEditions.ElementAtOrDefault(slot);
         GiftTaken = true;
         return null;
     }
 
-    public string? Buy(int slot)
+    /// <param name="stone">For the polisher: which of your stones to polish.</param>
+    public string? Buy(int slot, int? stone = null)
     {
         if (Phase != RunPhase.Shop) return "The teahouse is closed.";
         if (slot < 0 || slot >= Shop.Count || Shop[slot].Sold) return "That’s not for sale.";
         var offer = Shop[slot];
         if (Coins < offer.Price) return "Not enough coins.";
         if (offer.Kind == "charm" && Charms.Count >= CharmSlots) return "Your charm slots are full. Sell one first.";
+
+        if (offer.Kind == "polish")
+        {
+            if (stone is not { } id || Stone(id) is not { } mine) return "Choose one of your stones to polish.";
+            if (mine.Edition == offer.Id) return "That stone already has it.";
+            Coins -= offer.Price;
+            mine.Edition = offer.Id;
+            foreach (var o in Shop) o.Sold = true; // one stone per visit
+            return null;
+        }
+        if (offer.Kind == "deal") return Deal(offer);
 
         Coins -= offer.Price;
         offer.Sold = true;
@@ -322,6 +367,34 @@ public sealed class Run
             Charms.Add(offer.Id);
             if (offer.Id == "heart") { MaxHealth += 15; Health += 15; }
         }
+        return null;
+    }
+
+    private string? Deal(ShopOffer offer)
+    {
+        if (offer.Id == "blood")
+        {
+            if (Health <= 10) return "You don’t have the health to spare.";
+            Health -= 10;
+            var rares = Catalog.ForSale.Where(s => s.Rarity != Rarity.Common).ToList();
+            var got = rares[_random.Next(rares.Count)];
+            AddStone(got.Id).Edition = "shiny";
+            LastDeal = $"You got a shiny {got.Name}.";
+        }
+        else
+        {
+            if (Charms.Count >= CharmSlots) return "Your charm slots are full. Sell one first.";
+            var legends = Catalog.Charms.Where(c => c.Rarity == Rarity.Legendary && !Charms.Contains(c.Id)).ToList();
+            Coins -= offer.Price;
+            if (legends.Count > 0 && _random.Next(2) == 0)
+            {
+                var got = legends[_random.Next(legends.Count)];
+                Charms.Add(got.Id);
+                LastDeal = $"The cards say {got.Name}. It’s yours.";
+            }
+            else LastDeal = "The cards are blank. Nothing this time.";
+        }
+        offer.Sold = true;
         return null;
     }
 
@@ -363,6 +436,7 @@ public sealed class Run
     public string? Reroll()
     {
         if (Phase != RunPhase.Shop) return "The teahouse is closed.";
+        if (Merchant is null or "polisher" or "fortune") return "Nothing to reroll here.";
         if (Coins < RerollCost) return "Not enough coins.";
         Coins -= RerollCost;
         RerollCost++;

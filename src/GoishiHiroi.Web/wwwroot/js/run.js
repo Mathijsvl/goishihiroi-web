@@ -1,31 +1,31 @@
-// 道中 Dōchū, the roguelite (dev only).
+// 道中 Dōchū, the roguelite: the battle version (dev only).
 //
-// Your path is your poker hand. Stones from your bag are dealt onto the board and into your hand;
-// you place, lift and then walk a path, and every stone fires in the order you pick it up.
+// Every board starts with enemy stones on it. You place your own stones from your bag, then walk
+// one path that picks up every stone. Each stone fires as it's picked up: yours damage, poison or
+// burn the board, give you armour or heal you; enemy stones hit back. Your health carries over.
 //
-// The server decides everything: the deal, whether a turn is allowed, the score and the teahouse.
-// This page keeps the turn being made (lifts, placements, the path) until End path, so all of it
-// can be undone; it mirrors the walking rules to show which stones can be reached, and asks the
-// server for the score on every step, so the number you see is the number you get.
+// The server decides everything: placing, every step of the fight, the teahouse. This page sends
+// what you do and shows what happened; it mirrors the walking rules only to show where you can go.
 (function () {
   'use strict';
 
   const $ = (id) => document.getElementById(id);
   const NS = 'http://www.w3.org/2000/svg';
   const fmt = (n) => Math.round(n).toLocaleString('en-US');
-  const fmtMult = (m) => (Number.isInteger(m) ? fmt(m) : m.toLocaleString('en-US', { maximumFractionDigits: 1 }));
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   const key = (x, y) => `${x},${y}`;
 
   const el = {
     coins: $('coins'), bag: $('bag'),
     screens: { start: $('screenStart'), play: $('screenPlay'), shop: $('screenShop'), end: $('screenEnd') },
-    where: $('where'), master: $('master'), score: $('score'), target: $('target'), meter: $('meter'), paths: $('paths'),
-    chips: $('chips'), mult: $('mult'), total: $('total'),
-    board: $('board'), note: $('note'), hand: $('hand'),
-    lift: $('btnLift'), undo: $('btnUndo'), endPath: $('btnEndPath'),
+    where: $('where'), master: $('master'),
+    youBar: $('youBar'), youText: $('youText'), youBadges: $('youBadges'), hudYou: $('hudYou'),
+    boardBar: $('boardBar'), boardText: $('boardText'), boardBadges: $('boardBadges'), hudBoard: $('hudBoard'),
+    board: $('board'), note: $('note'), hand: $('hand'), handWrap: $('handWrap'),
+    walk: $('btnWalk'), clear: $('btnClear'), redraw: $('btnRedraw'), handLabel: $('handLabel'),
     charms: $('charms'),
-    reward: $('reward'), gifts: $('gifts'), offers: $('offers'), owned: $('owned'), bagTitle: $('bagTitle'), bagList: $('bagList'),
+    reward: $('reward'), restText: $('restText'), rest: $('btnRest'),
+    gifts: $('gifts'), offers: $('offers'), owned: $('owned'), bagTitle: $('bagTitle'), bagList: $('bagList'),
     reroll: $('btnReroll'), shopNote: $('shopNote'),
     endSeal: $('endSeal'), endTitle: $('endTitle'), endText: $('endText'), stats: $('stats'),
     abandon: $('btnAbandon'),
@@ -47,89 +47,94 @@
 
   // ---------------------------------------------------------------- state
 
-  let run = null;          // the run as the server sent it
-  let dealt = new Map();   // the board as dealt: "x,y" → stone { id, kind, grow }
-  let actions = [];        // the turn so far, in order: { type: 'lift' | 'place' | 'move', x, y, stone }
-  let selected = null;     // the id of the hand stone about to be placed
-  let lifting = false;     // Lift is on: the next stone tapped goes into the hand
+  let run = null;
+  let walking = false;   // false: placing your stones; true: walking the path
+  let selected = null;   // the id of the stone from your hand about to be placed
   let busy = false;
-  let live = { seq: 0, shown: 0, applied: 0 }; // the live score: steps already shown, steps the tally holds
 
   const field = () => run.field;
-  const kind = (k) => run.kinds[k] ?? { name: k, kanji: '', text: '' };
+  const kind = (k) => run.kinds[k] ?? { name: k, kanji: '', text: '', enemy: false };
   const has = (charm) => run?.charms.some((c) => c.id === charm);
 
-  /** The board, the hand and the turn as they are now, after what's been done this turn. */
-  function now() {
-    const stones = new Map(dealt);
-    const hand = [...field().hand];
-    const lifts = [], places = [], moves = [];
-    for (const a of actions) {
-      const k = key(a.x, a.y);
-      if (a.type === 'lift') { hand.push(stones.get(k)); stones.delete(k); lifts.push({ x: a.x, y: a.y }); }
-      if (a.type === 'place') {
-        const [s] = hand.splice(hand.findIndex((h) => h.id === a.stone), 1);
-        stones.set(k, s);
-        places.push({ stone: a.stone, x: a.x, y: a.y });
-      }
-      if (a.type === 'move') { stones.delete(k); moves.push({ x: a.x, y: a.y }); }
-    }
-    return { stones, hand, lifts, places, moves };
+  /** What's on the board now: everything placed, minus what the path has picked up. */
+  function stonesNow() {
+    const stones = new Map(field().pieces.map((p) => [key(p.x, p.y), p]));
+    for (const [x, y] of field().path?.moves ?? []) stones.delete(key(x, y));
+    return stones;
   }
-
-  const liftsLeft = () => field().liftsLeft - actions.filter((a) => a.type === 'lift').length;
-  const placedHere = (x, y) => actions.findIndex((a) => a.type === 'place' && a.x === x && a.y === y);
+  const moves = () => (field().path?.moves ?? []).map(([x, y]) => ({ x, y }));
 
   // ---------------------------------------------------------------- the walking rules (as on the server)
 
-  function landing(stones, x, y, dx, dy) {
+  function reachable(stones, path) {
+    if (path.length === 0) return [...stones.keys()];
+    const at = path[path.length - 1];
+    const before = path[path.length - 2];
+    const back = before ? [-Math.sign(at.x - before.x), -Math.sign(at.y - before.y)] : null;
     const n = field().size;
-    for (x += dx, y += dy; x >= 0 && y >= 0 && x < n && y < n; x += dx, y += dy) {
-      const s = stones.get(key(x, y));
-      if (s) return s.kind === 'rock' ? null : key(x, y);
-    }
-    return null;
-  }
-
-  /** The points the path can go to next. */
-  function reachable(stones, moves) {
-    if (moves.length === 0) return [...stones].filter(([, s]) => s.kind !== 'rock').map(([k]) => k);
-    const at = moves[moves.length - 1];
-    const before = moves[moves.length - 2];
-    const prev = before ? [Math.sign(at.x - before.x), Math.sign(at.y - before.y)] : null;
     const out = [];
     for (const [dx, dy] of [[0, -1], [1, 0], [0, 1], [-1, 0]]) {
-      if (prev && dx === -prev[0] && dy === -prev[1]) continue;
-      if (field().onlyLeft && prev && !(dx === prev[0] && dy === prev[1]) && !(dx === prev[1] && dy === -prev[0])) continue;
-      const k = landing(stones, at.x, at.y, dx, dy);
-      if (k) out.push(k);
+      if (back && dx === back[0] && dy === back[1]) continue;
+      for (let x = at.x + dx, y = at.y + dy; x >= 0 && y >= 0 && x < n && y < n; x += dx, y += dy)
+        if (stones.has(key(x, y))) { out.push(key(x, y)); break; }
     }
     return out;
   }
 
   // ---------------------------------------------------------------- stones, drawn
+  //
+  // Each kind looks like what it does: armour has lacquered plates, fire glows, venom has a
+  // sickly sheen, a coin stone is a mon with a square hole. Enemy stones are darker, with a red ring.
 
   const LOOK = {
-    white: { stops: ['#ffffff', '#f1ece2', '#bdb5a6'], ink: '#6d665b', mark: false },
-    black: { stops: ['#6b6a66', '#232220', '#080807'], ink: '#f1ebdf', mark: false },
-    echo: { stops: ['#d9d3ea', '#857ca3', '#3d3655'], ink: '#f7f3ff' },
-    snow: { stops: ['#ffffff', '#cfe3f1', '#7ea3bd'], ink: '#24506e' },
-    gold: { stops: ['#fff1b8', '#d9a521', '#7a5208'], ink: '#4a3204' },
-    red: { stops: ['#ff9c8a', '#c0392b', '#5e130b'], ink: '#fff1ec' },
-    lantern: { stops: ['#ffe9b8', '#e3922c', '#8a4a0c'], ink: '#4a2402' },
-    kado: { stops: ['#c4ead9', '#3f8a6c', '#1b4434'], ink: '#effff7' },
-    coin: { stops: ['#f3d7ae', '#b07b3e', '#5f3b15'], ink: '#fff4e2' },
-    rock: { stops: ['#a39d92', '#6f695f', '#3d3933'], ink: '#efe9df' },
+    blade: ['#ffffff', '#c9ced6', '#5d646f'],
+    armour: ['#b7bcc4', '#5b6470', '#22272e'],
+    fire: ['#fff3b0', '#ff8a1e', '#a3200a'],
+    venom: ['#d8f28a', '#4e8f2a', '#173a10'],
+    heal: ['#e9fff4', '#7fcfa8', '#2f7a58'],
+    echo: ['#e4dcff', '#8a7cc0', '#3d3360'],
+    whet: ['#d9cdb8', '#8b7a5e', '#4a3e2b'],
+    cleanse: ['#ffffff', '#cfeef3', '#6fb4c2'],
+    coin: ['#f6dca8', '#b8843f', '#5f3b15'],
+    thorn: ['#c8d6a0', '#5c6b33', '#262d13'],
+    lightning: ['#fffbe0', '#f2c21b', '#7a5400'],
+    bomb: ['#8a8a8a', '#2b2b2b', '#050505'],
+    oni: ['#c45a4a', '#5e1710', '#1c0604'],
+    snake: ['#9aa85a', '#3d4a1c', '#141a07'],
+    ember: ['#ffb36b', '#a3260f', '#2a0702'],
+    guard: ['#8f9399', '#3b4048', '#111317'],
+    priest: ['#c9c3e8', '#4d4677', '#16132b'],
+  };
+  /** What a stone does, in a word or two, under it in your hand. */
+  const SHORT = {
+    blade: () => `${5 + (has('sharp') ? 2 : 0)} damage`,
+    armour: () => `+${5 + (has('bulwark') ? 3 : 0)} armour`,
+    venom: () => `poison ${2 + (has('sac') ? 1 : 0)}`,
+    fire: () => `burn ${4 + (has('bellows') ? 2 : 0)}`,
+    heal: () => '+5 health',
+    echo: () => 'fires again',
+    whet: () => 'blades +3',
+    cleanse: () => 'cleanse',
+    coin: () => '+2 文',
+    thorn: () => 'damage per stone',
+    lightning: () => '3, doubling',
+    bomb: () => '4 per neighbour',
   };
 
-  /** The gradients, once for the whole page: the board and the hand both use them. */
+  const INK = { lightning: '#3a2700', blade: '#2b3038', cleanse: '#1e5866', heal: '#103d2a', fire: '#3b0a00', coin: '#3b2208', whet: '#f3ead8' };
+
   function addGradients() {
     const holder = svg('svg', { width: 0, height: 0, 'aria-hidden': 'true', class: 'run-defs' });
     const defs = svg('defs', {}, holder);
-    for (const [name, look] of Object.entries(LOOK)) {
+    for (const [name, stops] of Object.entries(LOOK)) {
       const g = svg('radialGradient', { id: `stone-${name}`, cx: '.36', cy: '.32', r: '.75' }, defs);
-      look.stops.forEach((c, i) => svg('stop', { offset: ['0', '.45', '1'][i], 'stop-color': c }, g));
+      stops.forEach((c, i) => svg('stop', { offset: ['0', '.48', '1'][i], 'stop-color': c }, g));
     }
+    const glow = svg('radialGradient', { id: 'fire-glow' }, defs);
+    svg('stop', { offset: '.55', 'stop-color': '#ff7a1a', 'stop-opacity': '.55' }, glow);
+    svg('stop', { offset: '1', 'stop-color': '#ff7a1a', 'stop-opacity': '0' }, glow);
+    const clip = svg('clipPath', { id: 'stone-clip', clipPathUnits: 'objectBoundingBox' }, defs);
+    svg('circle', { cx: '.5', cy: '.5', r: '.5' }, clip);
     document.body.prepend(holder);
   }
 
@@ -140,24 +145,50 @@
     return node;
   }
 
-  /** A stone at (x, y), r ≈ .43: its colour, its kanji, and for a Snowball what it's worth now. */
-  function drawStone(parent, s, x, y) {
-    const look = LOOK[s.kind] ?? LOOK.black;
-    svg('ellipse', { class: 'shadow', cx: x + 0.035, cy: y + 0.07, rx: 0.42, ry: 0.4 }, parent);
-    svg('circle', { cx: x, cy: y, r: s.kind === 'rock' ? 0.39 : 0.43, fill: `url(#stone-${s.kind})` }, parent);
-    if (look.mark !== false) {
-      const t = svg('text', { class: 'stone-mark', x, y: y + 0.11, fill: look.ink }, parent);
-      t.textContent = kind(s.kind).kanji;
+  function drawStone(parent, k, x, y) {
+    const enemy = kind(k).enemy;
+    const r = 0.42;
+    if (k === 'fire' || k === 'ember') svg('circle', { cx: x, cy: y, r: 0.62, fill: 'url(#fire-glow)', class: 'glow' }, parent);
+    svg('ellipse', { class: 'shadow', cx: x + 0.035, cy: y + 0.07, rx: 0.41, ry: 0.39 }, parent);
+    svg('circle', { cx: x, cy: y, r, fill: `url(#stone-${k})` }, parent);
+
+    // the details that make it look like what it does
+    const g = svg('g', { class: 'detail' }, parent);
+    if (k === 'armour' || k === 'guard') {
+      // lacquered plates, laced together
+      for (const dy of [-0.17, 0, 0.17]) {
+        const w = Math.sqrt(r * r - dy * dy) * 0.92;
+        svg('line', { x1: x - w, y1: y + dy + 0.06, x2: x + w, y2: y + dy + 0.06, stroke: 'rgba(0,0,0,.45)', 'stroke-width': 0.03 }, g);
+        svg('line', { x1: x - w, y1: y + dy + 0.085, x2: x + w, y2: y + dy + 0.085, stroke: 'rgba(255,255,255,.18)', 'stroke-width': 0.015 }, g);
+      }
     }
-    if (s.kind === 'snow') {
-      const v = svg('text', { class: 'stone-value', x: x + 0.3, y: y - 0.26 }, parent);
-      v.textContent = 5 + s.grow;
+    if (k === 'blade') svg('line', { x1: x - 0.26, y1: y + 0.22, x2: x + 0.22, y2: y - 0.26, stroke: 'rgba(255,255,255,.85)', 'stroke-width': 0.035, 'stroke-linecap': 'round' }, g);
+    if (k === 'venom' || k === 'snake') for (const [dx, dy, rr] of [[-0.14, 0.14, 0.05], [0.12, 0.2, 0.035], [0.18, -0.02, 0.03]])
+      svg('circle', { cx: x + dx, cy: y + dy, r: rr, fill: 'rgba(220,255,140,.35)' }, g);
+    if (k === 'coin') svg('rect', { x: x - 0.09, y: y - 0.09, width: 0.18, height: 0.18, fill: '#3b2208', opacity: 0.75 }, g);
+    if (k === 'thorn') for (let a = 0; a < 8; a++) {
+      const t = (a / 8) * Math.PI * 2;
+      const [cx, cy] = [x + Math.cos(t) * r, y + Math.sin(t) * r];
+      svg('path', { d: `M${cx + Math.cos(t + 1.6) * 0.06},${cy + Math.sin(t + 1.6) * 0.06} L${x + Math.cos(t) * (r + 0.1)},${y + Math.sin(t) * (r + 0.1)} L${cx + Math.cos(t - 1.6) * 0.06},${cy + Math.sin(t - 1.6) * 0.06}Z`, fill: '#262d13' }, g);
+    }
+    if (k === 'lightning') svg('path', { d: `M${x + 0.06},${y - 0.3} L${x - 0.12},${y + 0.02} L${x + 0.02},${y + 0.02} L${x - 0.06},${y + 0.3} L${x + 0.14},${y - 0.04} L${x},${y - 0.04}Z`, fill: 'rgba(255,255,255,.55)' }, g);
+    if (k === 'bomb') {
+      svg('path', { d: `M${x + 0.22},${y - 0.3} q${0.12},${-0.12} ${0.2},${-0.04}`, fill: 'none', stroke: '#8a6a3a', 'stroke-width': 0.04 }, g);
+      svg('circle', { class: 'spark', cx: x + 0.43, cy: y - 0.34, r: 0.06, fill: '#ffb020' }, g);
+    }
+    if (k === 'heal' || k === 'cleanse') svg('circle', { cx: x - 0.12, cy: y - 0.14, r: 0.1, fill: 'rgba(255,255,255,.5)' }, g);
+    if (enemy) svg('circle', { cx: x, cy: y, r: r + 0.025, fill: 'none', stroke: '#d4402f', 'stroke-width': 0.05 }, g);
+    else svg('circle', { class: 'ally-ring', cx: x, cy: y, r: r + 0.03, fill: 'none', stroke: '#f4dc8c', 'stroke-width': 0.045 }, g);
+
+    if (k !== 'coin' && kind(k).kanji) {
+      const t = svg('text', { class: 'stone-mark', x, y: y + 0.12, fill: INK[k] ?? '#f6f1e6' }, parent);
+      t.textContent = kind(k).kanji;
     }
   }
 
-  function stoneIcon(s) {
+  function stoneIcon(k) {
     const icon = svg('svg', { viewBox: '-0.5 -0.5 1 1', class: 'stone-icon', 'aria-hidden': 'true' });
-    drawStone(icon, s, 0, 0);
+    drawStone(icon, k, 0, 0);
     return icon;
   }
 
@@ -183,11 +214,11 @@
   }
 
   function update() {
-    const { stones, hand, moves } = now();
-    const walking = moves.length > 0;
-    const targets = new Set(walking || (!lifting && selected === null) ? reachable(stones, moves) : []);
+    const stones = stonesNow();
+    const path = moves();
+    const targets = new Set(walking ? reachable(stones, path) : []);
 
-    // empty points you can place on
+    // empty points to place on
     layers.points.replaceChildren();
     if (!walking && selected !== null) {
       const n = field().size;
@@ -200,192 +231,184 @@
           }
     }
 
-    // the stones
     layers.stones.replaceChildren();
-    for (const [k, s] of stones) {
+    for (const [k, p] of stones) {
       const [x, y] = k.split(',').map(Number);
-      const cls = ['stone', s.kind];
+      const cls = ['stone', p.kind, p.enemy ? 'enemy' : 'mine'];
       if (targets.has(k)) cls.push('target');
-      else if (walking) cls.push('blocked');
-      if (placedHere(x, y) >= 0) cls.push('placed');
-      if (lifting && s.kind !== 'rock') cls.push('liftable');
-      const g = svg('g', { class: cls.join(' '), 'data-key': k, 'data-tip': `stone:${k}`, role: 'button', 'aria-label': `${kind(s.kind).name}, column ${x + 1}, row ${y + 1}` }, layers.stones);
-      svg('circle', { class: 'target-ring', cx: x, cy: y, r: 0.5 }, g);
-      drawStone(g, s, x, y);
+      else if (walking && path.length) cls.push('blocked');
+      const g = svg('g', { class: cls.join(' '), 'data-key': k, 'data-tip': `stone:${k}`, role: 'button', 'aria-label': `${kind(p.kind).name}, column ${x + 1}, row ${y + 1}` }, layers.stones);
+      svg('circle', { class: 'target-ring', cx: x, cy: y, r: 0.52 }, g);
+      drawStone(g, p.kind, x, y);
     }
-    el.board.classList.toggle('started', walking);
+    el.board.classList.toggle('started', walking && path.length > 0);
     el.board.classList.toggle('show-targets', walking);
-    el.board.classList.toggle('lifting', lifting);
+    el.board.classList.toggle('arranging', !walking);
 
-    // the path so far
     layers.trail.replaceChildren();
     layers.here.replaceChildren();
-    if (moves.length > 1) svg('polyline', { class: 'trail', points: moves.map((m) => `${m.x},${m.y}`).join(' ') }, layers.trail);
-    for (const m of moves.slice(0, -1)) svg('circle', { class: 'trail-dot', cx: m.x, cy: m.y, r: 0.07 }, layers.trail);
-    const at = moves[moves.length - 1];
+    if (path.length > 1) svg('polyline', { class: 'trail', points: path.map((m) => `${m.x},${m.y}`).join(' ') }, layers.trail);
+    for (const m of path.slice(0, -1)) svg('circle', { class: 'trail-dot', cx: m.x, cy: m.y, r: 0.07 }, layers.trail);
+    const at = path[path.length - 1];
     if (at) {
-      // tapping where you are steps back
-      const g = svg('g', { class: 'here-spot', 'data-key': key(at.x, at.y), 'data-tip': 'here' }, layers.here);
-      svg('circle', { class: 'here-pulse', cx: at.x, cy: at.y, r: 0.34 }, g);
-      svg('circle', { class: 'here', cx: at.x, cy: at.y, r: 0.2 }, g);
+      svg('circle', { class: 'here-pulse', cx: at.x, cy: at.y, r: 0.34 }, layers.here);
+      svg('circle', { class: 'here', cx: at.x, cy: at.y, r: 0.2 }, layers.here);
     }
 
-    // the hand
+    // your stones not on the board
     el.hand.replaceChildren();
-    for (const s of hand) {
+    for (const s of field().hand) {
       const b = document.createElement('button');
       b.type = 'button';
-      b.className = `hand-stone${selected === s.id ? ' selected' : ''}`;
+      b.className = `hand-stone ${s.kind}${selected === s.id ? ' selected' : ''}`;
       b.disabled = walking || busy;
       b.dataset.tip = `hand:${s.id}`;
-      b.setAttribute('aria-label', `${kind(s.kind).name} in your hand`);
-      b.appendChild(stoneIcon(s));
-      b.addEventListener('click', () => selectHand(s.id));
+      b.setAttribute('aria-label', `${kind(s.kind).name}`);
+      const name = document.createElement('span');
+      name.className = 'hand-name';
+      name.textContent = kind(s.kind).name.replace(' stone', '');
+      const what = document.createElement('span');
+      what.className = 'hand-what';
+      what.textContent = SHORT[s.kind]?.() ?? '';
+      b.append(stoneIcon(s.kind), name, what);
+      b.addEventListener('click', () => {
+        selected = selected === s.id ? null : s.id;
+        say(selected === null ? '' : 'Tap an empty point to place it.');
+        update();
+      });
       el.hand.appendChild(b);
     }
-    if (hand.length === 0) {
+    if (field().hand.length === 0) {
       const none = document.createElement('span');
       none.className = 'hand-empty';
-      none.textContent = 'empty';
+      none.textContent = field().inBag ? 'all on the board' : 'all on the board, and the bag is empty';
       el.hand.appendChild(none);
     }
+    el.handWrap.classList.toggle('walking', walking);
+    el.handLabel.textContent = `Your hand · ${field().inBag} left in the bag`;
 
-    // the buttons
-    const left = liftsLeft();
-    el.lift.textContent = `Lift · ${left}`;
-    el.lift.disabled = busy || walking || (left === 0 && !actions.some((a) => a.type === 'place'));
-    el.lift.classList.toggle('armed', lifting);
-    el.undo.disabled = busy || actions.length === 0;
-    el.endPath.disabled = busy || !walking;
-    el.endPath.textContent = walking ? `End path · ${moves.length} ${moves.length === 1 ? 'stone' : 'stones'}` : 'End path';
-    const stuck = walking && targets.size === 0;
-    el.endPath.classList.toggle('ready', stuck);
-    if (stuck) say('No stone in reach. End the path, or tap where you are to step back.');
+    const placed = field().pieces.filter((p) => !p.enemy).length;
+    el.walk.textContent = walking ? (path.length ? 'Give up this path' : 'Back to placing') : 'Walk';
+    el.walk.classList.toggle('btn-primary', !walking);
+    el.walk.disabled = busy;
+    el.clear.hidden = walking;
+    el.clear.disabled = busy || placed === 0;
+    el.redraw.hidden = walking;
+    el.redraw.textContent = `Redraw · ${field().redraws}`;
+    el.redraw.disabled = busy || field().redraws === 0 || field().hand.length === 0 || field().inBag === 0;
 
-    if (!walking) { show(0, 1); el.total.textContent = ''; }
+    renderHud();
     renderCharms();
   }
 
-  // ---------------------------------------------------------------- a turn
+  // ---------------------------------------------------------------- health, armour, poison, burn
 
-  function selectHand(id) {
-    if (busy) return;
-    selected = selected === id ? null : id;
-    lifting = false;
-    say(selected === null ? '' : 'Tap an empty point to place it.');
-    update();
+  function renderHud(override) {
+    const p = field().path;
+    const s = override ?? {
+      health: run.health, maxHealth: run.maxHealth,
+      armour: p?.armour ?? (has('shell') ? 4 : 0), poison: p?.poison ?? 0, burn: p?.burn ?? 0,
+      boardHealth: p?.boardHealth ?? field().maxHealth, boardMax: field().maxHealth,
+      boardArmour: p?.boardArmour ?? 0, boardPoison: p?.boardPoison ?? 0, boardBurn: p?.boardBurn ?? 0,
+    };
+    el.youBar.style.width = `${Math.max(0, (s.health / s.maxHealth) * 100)}%`;
+    el.youText.textContent = `${fmt(Math.max(0, s.health))} / ${fmt(s.maxHealth)}`;
+    el.boardBar.style.width = `${Math.max(0, (s.boardHealth / s.boardMax) * 100)}%`;
+    el.boardText.textContent = `${fmt(Math.max(0, s.boardHealth))} / ${fmt(s.boardMax)}`;
+    badges(el.youBadges, 'you', s.armour, s.poison, s.burn);
+    badges(el.boardBadges, 'board', s.boardArmour, s.boardPoison, s.boardBurn);
+    effects(el.hudYou, s.armour, s.poison, s.burn);
+    effects(el.hudBoard, s.boardArmour, s.boardPoison, s.boardBurn);
+    effects(el.board, s.boardArmour, s.boardPoison, s.boardBurn);
+    document.body.classList.toggle('you-burning', s.burn > 0);
+    document.body.classList.toggle('you-poisoned', s.poison > 0);
   }
 
-  function tapPoint(x, y) {
+  /** Flames while burning, a green glow with bubbles while poisoned, a steel sheen with armour. */
+  function effects(node, armour, poison, burn) {
+    node.classList.toggle('burning', burn > 0);
+    node.classList.toggle('poisoned', poison > 0);
+    node.classList.toggle('armoured', armour > 0);
+    node.style.setProperty('--heat', Math.min(burn, 20));
+  }
+
+  /** A short flash in the colour of what just ticked. */
+  function flash(node, what) {
+    node.classList.remove('flash-burn', 'flash-poison');
+    void node.getBoundingClientRect();
+    node.classList.add(`flash-${what}`);
+    setTimeout(() => node.classList.remove(`flash-${what}`), 500);
+  }
+
+  function badges(node, who, armour, poison, burn) {
+    node.replaceChildren();
+    for (const [name, value, mark] of [['armour', armour, '鎧'], ['poison', poison, '毒'], ['burn', burn, '火']]) {
+      if (!value) continue;
+      const b = document.createElement('span');
+      b.className = `badge ${name}`;
+      b.dataset.tip = `${who}-${name}`;
+      const m = document.createElement('span');
+      m.lang = 'ja';
+      m.textContent = mark;
+      b.append(m, ` ${fmt(value)}`);
+      node.appendChild(b);
+    }
+  }
+
+  // ---------------------------------------------------------------- placing and walking
+
+  async function tapPoint(x, y) {
     if (busy || run.phase !== 'board') return;
-    const { stones, moves } = now();
+    const stones = stonesNow();
     const k = key(x, y);
-    const s = stones.get(k);
-    const at = moves[moves.length - 1];
+    const p = stones.get(k);
 
-    if (at && at.x === x && at.y === y) return undo();          // where you are: a step back
-    if (!s) {
-      if (moves.length || selected === null) return;
-      actions.push({ type: 'place', x, y, stone: selected });
-      selected = null;
-      sound.place();
-      say('');
-      return update();
+    if (!walking) {
+      if (!p && selected !== null) {
+        const stone = selected;
+        selected = null;
+        sound.place();
+        return act('/place', { stone, x, y }, 'Place more, or press Walk when you’re ready.');
+      }
+      if (p && !p.enemy) { sound.place(); return act('/take', { x, y }, 'Back in your hand.'); }
+      if (p && p.enemy) return say(`${kind(p.kind).name}: ${kind(p.kind).text} Your path has to pick it up too.`);
+      return say(field().hand.length ? 'Choose one of your stones below, then tap an empty point.' : '');
     }
-    if (s.kind === 'rock') { shake(k); return say('Rocks can’t be picked up, and block the line.'); }
 
-    if (!moves.length && lifting) {
-      const placed = placedHere(x, y);
-      if (placed >= 0) actions.splice(placed, 1);               // a stone placed this turn just goes back
-      else if (liftsLeft() > 0) actions.push({ type: 'lift', x, y });
-      else return say('No lifts left on this board.');
-      lifting = false;
-      sound.place();
-      say('In your hand now. Tap it, then an empty point, to put it somewhere else.');
-      return update();
-    }
-    selected = null;
-
-    if (!reachable(stones, moves).includes(k)) {
-      shake(k);
-      return say(explain(x, y, moves));
-    }
-    actions.push({ type: 'move', x, y });
-    sound.pick(moves.length + 1);
-    say('');
-    update();
-    preview();
+    if (!p) return;
+    if (!reachable(stones, moves()).includes(k)) { shake(k); return say(explain(x, y)); }
+    await step(x, y);
   }
 
-  function explain(x, y, moves) {
-    const at = moves[moves.length - 1];
+  function explain(x, y) {
+    const path = moves();
+    const at = path[path.length - 1];
     if (x !== at.x && y !== at.y) return 'Only up, down, left or right.';
-    const before = moves[moves.length - 2];
+    const before = path[path.length - 2];
     if (before && Math.sign(x - at.x) === -Math.sign(at.x - before.x) && Math.sign(y - at.y) === -Math.sign(at.y - before.y)) return 'You can’t turn back.';
-    if (field().onlyLeft) return 'On the mountain pass you may only go straight on or turn left.';
     return 'Only the first stone in a line can be picked up.';
   }
 
-  function undo() {
-    if (busy || actions.length === 0) return;
-    const a = actions.pop();
-    live.shown = Math.min(live.shown, actions.filter((x) => x.type === 'move').length);
-    say('');
-    update();
-    if (a.type === 'move' && actions.some((x) => x.type === 'move')) preview();
-  }
-
-  function shake(k) {
-    const node = layers.stones.querySelector(`[data-key="${k}"]`);
-    if (!node) return;
-    node.classList.remove('shake');
-    void node.getBBox();
-    node.classList.add('shake');
-    sound.reject();
-  }
-
-  function turnToSend() {
-    const { lifts, places, moves } = now();
-    return { lifts, places, moves };
-  }
-
-  /** Asks the server what the path so far scores, and shows what the newest stones added. */
-  async function preview() {
-    const seq = ++live.seq;
-    const turn = turnToSend();
-    try {
-      const { result } = await call('/preview', turn);
-      if (seq !== live.seq) return; // a newer step (or the end of the path) took over
-      let points = 0, mult = 1;
-      for (const e of result.events.filter((ev) => ev.step != null)) {
-        if (e.kind === 'points') points += e.amount;
-        if (e.kind === 'mult') mult += e.amount;
-        if (e.kind === 'times') mult *= e.amount;
-        if (e.step >= live.shown) {
-          popAt(e);
-          if (e.label) fireCharm(e.label);
-        }
-      }
-      if (points !== Number(el.chips.dataset.value)) tick(el.chips);
-      if (mult !== Number(el.mult.dataset.value)) tick(el.mult);
-      live.shown = live.applied = turn.moves.length;
-      show(points, mult);
-      el.total.textContent = `= ${fmt(points * mult)}`;
-    } catch { /* the turn is checked again when it's played */ }
-  }
-
-  async function endPath() {
-    if (busy || !actions.some((a) => a.type === 'move')) return;
+  async function step(x, y) {
     busy = true;
-    live.seq++; // previews still on their way are ignored from here
-    const applied = live.applied;
-    update();
+    // what the HUD showed before this step, to count from
+    const before = hudState();
     try {
-      const { result, run: next } = await call('/play', turnToSend());
-      await playScore(result, applied);
+      const { result, run: next } = await call('/step', { x, y });
+      sound.pick(moves().length + 1);
+      // show the stone gone and the path grown, then what it did
+      const prevRun = run;
+      run = next;
+      if (result.ended) {
+        // the path is over on the server: draw this last step from what was there before
+        run = { ...prevRun, health: next.health, field: { ...prevRun.field, path: { ...(prevRun.field.path ?? {}), moves: [...(prevRun.field.path?.moves ?? []), [x, y]] } } };
+      }
+      update();
+      renderHud(before);
+      await playEvents(result.events, before);
       run = next;
       busy = false;
-      render();
+      await ended(result.ended);
     } catch (e) {
       busy = false;
       say(e.message);
@@ -393,81 +416,97 @@
     }
   }
 
-  // ---------------------------------------------------------------- the score, step by step
+  function hudState() {
+    const p = field().path;
+    return {
+      health: run.health, maxHealth: run.maxHealth,
+      armour: p?.armour ?? (has('shell') ? 4 : 0), poison: p?.poison ?? 0, burn: p?.burn ?? 0,
+      boardHealth: p?.boardHealth ?? field().maxHealth, boardMax: field().maxHealth,
+      boardArmour: p?.boardArmour ?? (field().master?.name === 'Iron Skin' ? 15 : 0), boardPoison: p?.boardPoison ?? 0, boardBurn: p?.boardBurn ?? 0,
+    };
+  }
 
-  const popText = (e) => ({
-    points: `+${fmt(e.amount)}`,
-    mult: `+${fmtMult(e.amount)} mult`,
-    times: `×${fmtMult(e.amount)}`,
-    coins: `+${e.amount} 文`,
-    none: e.label ?? '·',
-  })[e.kind];
-
-  /** After a path: what the live tally already holds stays, the rest is played out. */
-  async function playScore(result, applied) {
-    let points = 0, mult = 1;
-    const seen = (e) => e.step != null && e.step < applied;
-    for (const e of result.events.filter(seen)) {
-      if (e.kind === 'points') points += e.amount;
-      if (e.kind === 'mult') mult += e.amount;
-      if (e.kind === 'times') mult *= e.amount;
+  /** Plays what a step did, one thing at a time, counting the HUD along. */
+  async function playEvents(events, s) {
+    s = { ...s };
+    // a step that does a lot of damage gets a moment of its own at the end
+    const total = events.filter((e) => e.kind === 'damage').reduce((sum, e) => sum + e.amount, 0);
+    for (const e of events) {
+      switch (e.kind) {
+        case 'damage': s.boardHealth -= e.amount; if (e.label?.includes('blocked')) s.boardArmour = Math.max(0, s.boardArmour - Number(e.label.match(/(\d+) blocked/)?.[1] ?? 0)); hit(el.hudBoard); break;
+        case 'board-armour': s.boardArmour += e.amount; break;
+        case 'board-heal': s.boardHealth += e.amount; break;
+        case 'board-poison': s.boardPoison += e.amount; break;
+        case 'board-burn': s.boardBurn += e.amount; break;
+        case 'hurt': s.health -= e.amount; if (e.label?.includes('blocked')) s.armour = Math.max(0, s.armour - Number(e.label.match(/(\d+) blocked/)?.[1] ?? 0)); if (e.amount > 0) hit(el.hudYou); break;
+        case 'armour': s.armour += e.amount; break;
+        case 'heal': s.health += e.amount; break;
+        case 'poison': s.poison += e.amount; break;
+        case 'burn': s.burn += e.amount; break;
+        case 'cleanse': s.poison = 0; s.burn = 0; break;
+        case 'turn': bigPop(`×${e.amount}`, true, e); break;
+      }
+      if (e.label && !e.label.includes('blocked')) fireCharm(e.label);
+      const ticked = e.label?.startsWith('Poison') ? 'poison' : e.label?.startsWith('Burn') ? 'burn' : null;
+      if (ticked) flash(e.kind === 'damage' ? el.board : el.hudYou, ticked);
+      pop(e);
+      renderHud(s);
+      sound.event(e.kind);
+      await sleep(e.label === 'Poison' || e.label === 'Burn' ? 220 : e.kind === 'turn' ? 420 : 300);
     }
-    show(points, mult);
-    const events = result.events.filter((e) => !seen(e));
-    for (let i = 0; i < events.length; i++) {
-      const e = events[i];
-      if (e.kind === 'points') { points += e.amount; tick(el.chips); }
-      if (e.kind === 'mult') { mult += e.amount; tick(el.mult); }
-      if (e.kind === 'times') { mult *= e.amount; tick(el.mult); }
-      if (e.label) fireCharm(e.label);
-      if (e.step == null) bigPop(`${e.label ? `${e.label} ` : ''}${popText(e)}`, e.label?.includes('cleared'));
-      else popAt(e);
-      show(points, mult);
-      sound.score(i, e.kind);
-      await sleep(e.step == null ? 700 : Math.max(14, 170 - i * 10));
+    if (total >= 15) {
+      bigPop(`${fmt(total)}!`, total >= 40, events[0]);
+      el.board.classList.remove('quake');
+      void el.board.getBoundingClientRect();
+      el.board.classList.add(total >= 40 ? 'quake' : 'quake-small');
+      setTimeout(() => el.board.classList.remove('quake', 'quake-small'), 600);
+      sound.boom(total);
+      await sleep(500);
     }
-    if (result.coins) bumpCoins(result.coins);
-    el.total.textContent = `= ${fmt(result.total)}`;
-    el.total.classList.remove('show');
-    void el.total.offsetWidth;
-    el.total.classList.add('show');
-    sound.total();
-    await countUp(field().score, field().score + result.total);
-    await sleep(550);
   }
 
-  function show(points, mult) {
-    el.chips.textContent = fmt(points);
-    el.chips.dataset.value = points;
-    el.mult.textContent = fmtMult(mult);
-    el.mult.dataset.value = mult;
-  }
+  const POP = {
+    damage: (e) => [`−${e.amount}`, 'foe'],
+    'board-armour': (e) => [`+${e.amount} armour`, 'foe-good'],
+    'board-heal': (e) => [`+${e.amount} health`, 'foe-good'],
+    'board-poison': (e) => [`+${e.amount} poison`, 'poison'],
+    'board-burn': (e) => [`+${e.amount} burn`, 'burn'],
+    hurt: (e) => [`−${e.amount} you`, 'you-hurt'],
+    armour: (e) => [`+${e.amount} armour`, 'you-good'],
+    heal: (e) => [`+${e.amount} health`, 'you-good'],
+    poison: (e) => [`+${e.amount} poison on you`, 'poison'],
+    burn: (e) => [`+${e.amount} burn on you`, 'burn'],
+    cleanse: () => ['cleansed', 'you-good'],
+    turn: () => ['', 'none'],
+    coins: (e) => [`+${e.amount} 文`, 'coins'],
+    none: (e) => [e.label ?? '', 'none'],
+  };
 
-  function tick(node) {
-    node.classList.add('tick');
-    setTimeout(() => node.classList.remove('tick'), 110);
-  }
-
-  // Each kind of number has its own spot around the stone, so they don't pile up.
-  const SPOTS = { points: [0, -0.34], mult: [0, 0.52], times: [0, 0.52], coins: [0.44, 0.08], none: [0, 0.52] };
-
-  function popAt(e) {
-    const [dx, dy] = SPOTS[e.kind];
-    const t = svg('text', { class: `pop ${e.kind}`, x: e.x + dx, y: e.y + dy }, layers.fx);
-    t.textContent = e.label && e.kind !== 'none' && e.label !== 'Turn' ? `${popText(e)} ${e.label}` : popText(e);
-    if (e.label === 'Turn') t.textContent = `+${fmtMult(e.amount)} turn`;
-    t.addEventListener('animationend', () => t.remove());
-  }
-
-  function bigPop(text, clear) {
+  // a few spots around the stone, so several things from one step don't pile up
+  let popTurn = 0;
+  function pop(e) {
+    if (e.kind === 'turn') return; // shown big instead
+    const [text, cls] = (POP[e.kind] ?? POP.none)(e);
+    const offsets = [[0, -0.42], [0, 0.56], [0.1, -0.7], [-0.1, 0.84]];
+    const [dx, dy] = offsets[popTurn++ % offsets.length];
+    // near an edge, the text grows inwards so it stays on the board
     const n = field().size;
-    const t = svg('text', { class: `big-pop${clear ? ' clear' : ''}`, x: (n - 1) / 2, y: (n - 1) / 2 }, layers.fx);
-    t.textContent = text;
-    t.style.fontSize = `${Math.min(1.3, (n + 0.2) * 1.7 / Math.max(6, text.length))}px`;
+    const anchor = e.x < 1 ? 'start' : e.x > n - 2 ? 'end' : 'middle';
+    const x = e.x + dx + (anchor === 'start' ? -0.35 : anchor === 'end' ? 0.35 : 0);
+    const t = svg('text', { class: `pop ${cls}`, x, y: e.y + dy, 'text-anchor': anchor }, layers.fx);
+    const label = e.label && e.kind !== 'none'
+      ? ` ${e.label.replace(/,? ?(\d+) blocked by (your )?armour/, ' ($1 blocked)').trim()}`
+      : '';
+    t.textContent = `${text}${label}`;
     t.addEventListener('animationend', () => t.remove());
   }
 
-  /** The charm that's scoring lights up in the row below the board. */
+  function hit(node) {
+    node.classList.remove('hit');
+    void node.offsetWidth;
+    node.classList.add('hit');
+  }
+
   function fireCharm(name) {
     const i = run.charms.findIndex((c) => c.name === name);
     const node = i >= 0 ? el.charms.children[i] : null;
@@ -477,28 +516,39 @@
     node.classList.add('fire');
   }
 
-  function countUp(from, to) {
-    return new Promise((done) => {
-      const start = performance.now();
-      const target = field().target;
-      const step = (t) => {
-        const p = Math.min(1, (t - start) / 700);
-        const v = from + (to - from) * (1 - Math.pow(1 - p, 3));
-        el.score.textContent = fmt(v);
-        el.meter.style.width = `${Math.min(100, (v / target) * 100)}%`;
-        el.meter.parentElement.classList.toggle('full', v >= target);
-        if (p < 1) requestAnimationFrame(step); else done();
-      };
-      requestAnimationFrame(step);
-    });
+  async function ended(how) {
+    if (!how) return update();
+    if (how === 'won') {
+      sound.win();
+      bigPop('Beaten!', true);
+      await sleep(1100);
+      walking = false;
+      return render();
+    }
+    if (how === 'lost') { await sleep(700); return render(); }
+    walking = false;
+    render();
+    say(how === 'stuck'
+      ? 'Stuck: not every stone was picked up. Your wounds stay. Change your stones and try again.'
+      : 'The board survives: every stone picked up, but its health isn’t at 0. Your wounds stay. Try a stronger setup.');
   }
 
-  function bumpCoins(n) {
-    run.coins += n;
-    el.coins.textContent = fmt(run.coins);
-    el.coins.classList.remove('bump');
-    void el.coins.offsetWidth;
-    el.coins.classList.add('bump');
+  /** A big number or word over the board: in the middle, or over a stone. */
+  function bigPop(text, loud, at) {
+    const n = field().size;
+    const [x, y] = at ? [Math.min(Math.max(at.x, 0.6), n - 1.6), Math.max(at.y - 0.2, 0.5)] : [(n - 1) / 2, (n - 1) / 2];
+    const t = svg('text', { class: `big-pop${loud ? ' clear' : ''}${at ? ' small' : ''}`, x, y }, layers.fx);
+    t.textContent = text;
+    t.addEventListener('animationend', () => t.remove());
+  }
+
+  function shake(k) {
+    const node = layers.stones.querySelector(`[data-key="${k}"]`);
+    if (!node) return;
+    node.classList.remove('shake');
+    void node.getBBox();
+    node.classList.add('shake');
+    sound.reject();
   }
 
   // ---------------------------------------------------------------- charms
@@ -521,7 +571,7 @@
         b.dataset.tip = `charm:${i}`;
         b.setAttribute('aria-label', `${c.name}: ${c.text}`);
       }
-      b.addEventListener('click', () => tips.show(b)); // a charm does nothing when tapped, so it explains itself
+      b.addEventListener('click', () => tips.show(b));
       el.charms.appendChild(b);
     }
   }
@@ -533,7 +583,7 @@
     card.className = `offer ${o.item.tag}${o.sold ? ' sold' : ''}`;
     const head = document.createElement('div');
     head.className = 'offer-head';
-    if (o.kind === 'stone') head.appendChild(stoneIcon({ kind: o.item.id, grow: 0 }));
+    if (o.kind === 'stone') head.appendChild(stoneIcon(o.item.id));
     else {
       const kanji = document.createElement('span');
       kanji.className = 'offer-kanji';
@@ -544,7 +594,7 @@
     const titles = document.createElement('div');
     const kindLine = document.createElement('div');
     kindLine.className = 'offer-kind';
-    kindLine.textContent = o.kind === 'charm' ? `${o.item.tag} charm` : `${o.item.tag} stone`;
+    kindLine.textContent = `${o.item.tag} ${o.kind}`;
     const name = document.createElement('div');
     name.className = 'offer-name';
     name.textContent = o.item.name;
@@ -565,16 +615,19 @@
 
   function renderShop() {
     const shop = run.shop;
-    el.reward.textContent = shop.reward ? `Board won: ${shop.reward}.` : '';
+    el.reward.textContent = shop.reward ? `Board beaten: ${shop.reward}.` : '';
+    el.restText.textContent = `Health ${run.health} / ${run.maxHealth}. A rest gives ${shop.restHealth} back.`;
+    el.rest.textContent = `Rest · ${shop.restCost} 文`;
+    el.rest.disabled = run.coins < shop.restCost || run.health >= run.maxHealth;
 
     el.gifts.replaceChildren(...shop.gifts.map((o) => offerCard(o,
       { text: o.sold ? 'Taken' : 'Take it', disabled: o.sold },
-      () => act('/gift', { slot: o.slot }, el.shopNote))));
-    if (shop.gifts[0]?.sold) el.gifts.classList.add('done'); else el.gifts.classList.remove('done');
+      () => shopAct('/gift', { slot: o.slot }))));
+    el.gifts.classList.toggle('done', !!shop.gifts[0]?.sold);
 
     el.offers.replaceChildren(...shop.offers.map((o) => offerCard(o,
       { text: o.sold ? 'Bought' : `Buy · ${o.price} 文`, disabled: o.sold || run.coins < o.price },
-      () => act('/buy', { slot: o.slot }, el.shopNote))));
+      () => shopAct('/buy', { slot: o.slot }))));
     el.reroll.textContent = `Reroll · ${shop.rerollCost} 文`;
     el.reroll.disabled = run.coins < shop.rerollCost;
 
@@ -600,12 +653,11 @@
       sell.type = 'button';
       sell.className = 'btn';
       sell.textContent = `Sell +${c.price} 文`;
-      sell.addEventListener('click', () => act('/sell', { id: c.id }, el.shopNote));
+      sell.addEventListener('click', () => shopAct('/sell', { id: c.id }));
       line.append(icon, text, sell);
       el.owned.appendChild(line);
     }
 
-    // the bag, by kind
     el.bagTitle.textContent = `Your bag · ${run.bag.length} stones`;
     el.bagList.replaceChildren();
     const byKind = new Map();
@@ -613,7 +665,7 @@
     for (const [k, list] of byKind) {
       const line = document.createElement('div');
       line.className = 'bag-line';
-      line.appendChild(stoneIcon(list[0]));
+      line.appendChild(stoneIcon(k));
       const text = document.createElement('span');
       const b = document.createElement('b');
       b.textContent = `${list.length} × ${kind(k).name}`;
@@ -622,22 +674,34 @@
       out.type = 'button';
       out.className = 'btn';
       out.textContent = `Take one out · ${shop.removeCost} 文`;
-      out.disabled = shop.removed || run.coins < shop.removeCost || run.bag.length <= 8;
-      // the weakest one goes: for a Snowball, the one that has grown least
-      const weakest = [...list].sort((a, c) => a.grow - c.grow)[0];
-      out.addEventListener('click', () => act('/remove', { stone: weakest.id }, el.shopNote));
+      out.disabled = shop.removed || run.coins < shop.removeCost || run.bag.length <= shop.smallestBag;
+      out.addEventListener('click', () => shopAct('/remove', { stone: list[0].id }));
       line.append(text, out);
       el.bagList.appendChild(line);
     }
     $('btnContinue').textContent = run.board + 1 === run.boards ? 'On to the last board' : 'On to the next board';
   }
 
+  async function shopAct(path, body) {
+    if (busy) return;
+    busy = true;
+    try {
+      ({ run } = await call(path, body));
+      el.shopNote.textContent = '';
+      busy = false;
+      render();
+    } catch (e) {
+      busy = false;
+      el.shopNote.textContent = e.message;
+    }
+  }
+
   // ---------------------------------------------------------------- screens
 
   function showScreen(name) {
     for (const [k, node] of Object.entries(el.screens)) node.hidden = k !== name;
+    if (name !== 'play') document.body.classList.remove('you-burning', 'you-poisoned');
     el.abandon.hidden = !(name === 'play' || name === 'shop');
-    window.scrollTo(0, 0);
   }
 
   function render() {
@@ -646,12 +710,15 @@
     if (!run) return showScreen('start');
     el.coins.textContent = fmt(run.coins);
     el.bag.textContent = `Bag ${run.bag.length}`;
-    if (run.phase === 'shop') { showScreen('shop'); renderShop(); return; }
+    if (run.phase === 'shop') { showScreen('shop'); window.scrollTo(0, 0); renderShop(); return; }
     if (run.phase === 'won' || run.phase === 'lost') return renderEnd();
 
+    const wasShowing = !el.screens.play.hidden;
     showScreen('play');
+    if (!wasShowing) window.scrollTo(0, 0);
     const f = field();
-    el.where.textContent = `Board ${run.board} of ${run.boards}${f.master ? ' · Master' : ''}`;
+    walking = !!f.path;
+    el.where.textContent = `Board ${run.board} of ${run.boards}${f.master ? ' · Master' : ''}${f.tries > 1 ? ` · try ${f.tries}` : ''}`;
     el.master.hidden = !f.master;
     if (f.master) {
       el.master.replaceChildren();
@@ -659,43 +726,24 @@
       b.textContent = f.master.name;
       el.master.append(b, ` · ${f.master.text}`);
     }
-    el.score.textContent = fmt(f.score);
-    el.target.textContent = fmt(f.target);
-    el.meter.style.width = `${Math.min(100, (f.score / f.target) * 100)}%`;
-    el.meter.parentElement.classList.toggle('full', f.score >= f.target);
-    el.paths.replaceChildren();
-    for (let i = 0; i < f.pathsTotal; i++) {
-      const dot = document.createElement('span');
-      if (i >= f.pathsLeft) dot.className = 'used';
-      el.paths.appendChild(dot);
-    }
-    el.paths.setAttribute('aria-label', `${f.pathsLeft} of ${f.pathsTotal} paths left`);
-
-    dealt = new Map(f.stones.map((s) => [key(s.x, s.y), s]));
-    actions = [];
-    selected = null;
-    lifting = false;
-    live = { seq: live.seq + 1, shown: 0, applied: 0 };
     drawBoard();
     update();
-    if (run.board === 1 && f.pathsLeft === f.pathsTotal)
-      say(`Place stones from your hand, then tap stones to walk a path. ${tips.hover ? 'Hover over' : 'Hold your finger on'} anything to see what it does.`);
-    else say('');
+    if (run.board === 1 && f.tries === 1 && !f.pieces.some((p) => !p.enemy))
+      say(`Place your stones so one path can pick up everything, enemies included. ${tips.hover ? 'Hover over' : 'Hold your finger on'} anything to see what it does.`);
   }
 
   function renderEnd() {
     showScreen('end');
+    window.scrollTo(0, 0);
     const won = run.phase === 'won';
     el.endSeal.textContent = won ? '京' : '終';
     el.endSeal.classList.toggle('lost', !won);
     el.endTitle.textContent = won ? 'You reached Kyoto' : 'The journey ends here';
-    el.endText.textContent = won
-      ? 'Every board cleared, every master beaten.'
-      : `Board ${run.board}: ${fmt(field().score)} of the ${fmt(field().target)} needed.`;
+    el.endText.textContent = won ? 'Every board beaten, every master too.' : `Your health ran out on board ${run.board}.`;
     const s = run.summary;
     el.stats.replaceChildren();
-    for (const [label, value] of [['Total score', fmt(s.totalScore)], ['Best path', fmt(s.bestPath)], ['Boards won', s.boardsWon],
-      ['Boards cleared in one path', s.clears], ['Stones in your bag', run.bag.length], ['Seed', run.seed]]) {
+    for (const [label, value] of [['Boards beaten', s.boardsWon], ['Tries', s.tries], ['Beaten on the first try', s.firstTry],
+      ['Health left', Math.max(0, run.health)], ['Stones in your bag', run.bag.length], ['Seed', run.seed]]) {
       const dt = document.createElement('dt');
       dt.textContent = label;
       const dd = document.createElement('dd');
@@ -706,18 +754,18 @@
 
   function say(text) { el.note.textContent = text; }
 
-  /** Sends an action and shows the run that comes back. */
-  async function act(path, body, note = el.note) {
+  async function act(path, body, done = '') {
     if (busy) return;
     busy = true;
     try {
       ({ run } = await call(path, body));
-      note.textContent = '';
       busy = false;
       render();
+      if (done) say(done);
     } catch (e) {
       busy = false;
-      note.textContent = e.message;
+      say(e.message);
+      update();
     }
   }
 
@@ -725,53 +773,39 @@
   //
   // Anything with data-tip explains itself: hover with a mouse, or hold a finger on it.
 
-  function stoneTip(s) {
-    const k = kind(s.kind);
-    switch (s.kind) {
-      case 'white': return [k.name, `+${has('heavy') ? 20 : 10} points.`];
-      case 'snow': return [k.name, `+${5 + s.grow} points now. Grows by ${has('avalanche') ? 10 : 5} for the rest of the run each time you pick it up.`];
-      case 'gold': return [k.name, has('cat') ? '×2 mult, anywhere in the path (Lucky Cat).' : k.text];
-      default: return [k.name, k.text];
-    }
-  }
-
   function tipFor(name) {
     const f = run?.field;
     const [what, arg] = name.split(':');
+    const stoneTip = (k) => {
+      const info = kind(k);
+      let text = info.text;
+      if (k === 'blade' && has('sharp')) text = '7 damage to the board (Sharp Edge).';
+      return [`${info.name}${info.enemy ? ' (enemy)' : ''}`, info.enemy ? `${text} Your path has to pick it up.` : text];
+    };
     switch (what) {
-      case 'stone': {
-        const s = now().stones.get(arg);
-        if (!s) return null;
-        const tip = stoneTip(s);
-        if (s.kind === 'lantern') {
-          const [x, y] = arg.split(',').map(Number);
-          let around = 0;
-          const all = now().stones;
-          for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) if ((dx || dy) && all.has(key(x + dx, y + dy))) around++;
-          tip[1] += ` Right now: ${around} around it, so +${around * 5}.`;
-        }
-        return tip;
-      }
-      case 'hand': {
-        const s = now().hand.find((h) => h.id === Number(arg));
-        return s ? [stoneTip(s)[0], `${stoneTip(s)[1]} Tap it, then an empty point, to place it.`] : null;
-      }
-      case 'here': return ['Where you are', 'Tap it to step back one stone.'];
-      case 'points': return ['Points', 'What the stones in your path add up to. Your path scores points × mult.'];
-      case 'mult': return ['Mult', `Starts at 1 for every path. Black stones add +2, and every turn in your path adds +${f?.noTurnMult ? 0 : has('crane') ? 2 : 1}. Some stones multiply it. Clearing the whole board in one path: ×${has('zen') ? 10 : 5}.`];
-      case 'total': return ['Path score', 'Points × mult: what this path adds to the board’s score.'];
-      case 'score': return ['Board score', `All your paths on this board add up. Reach ${fmt(f?.target ?? 0)} to win the board.`];
-      case 'paths': return ['Paths', `${f?.pathsLeft} of ${f?.pathsTotal} left. After a path, new stones from your bag fill the gaps. Run out before the target and the journey ends. Each unused path is worth a coin when you win.`];
-      case 'lift': return ['Lift', `Take a stone off the board into your hand, to place it somewhere better. ${liftsLeft()} left on this board. A stone you placed this turn goes back for free.`];
-      case 'hand-label': return ['Your hand', 'Stones you can place on any empty point before you start walking. After a path, your hand is filled up again from your bag.'];
+      case 'stone': { const p = stonesNow().get(arg); return p ? stoneTip(p.kind) : null; }
+      case 'hand': { const s = f.hand.find((h) => h.id === Number(arg)); return s ? [stoneTip(s.kind)[0], `${stoneTip(s.kind)[1]} Tap it, then an empty point, to place it.`] : null; }
+      case 'hand-label': return ['Your hand', `Up to ${f.handSize} stones drawn from your bag. Every stone you place has to be picked up by your path; the others just wait. ${f.inBag} still in the bag to draw.`];
+      case 'redraw': return ['Redraw', `The stones in your hand that you haven’t placed go back, and new ones are drawn from your bag. ${f.redraws} left on this board.`];
+      case 'you-health': return ['Your health', 'It carries over from board to board. Healing stones and resting in the teahouse bring it back. At 0 the journey ends.'];
+      case 'board-health': return ['The board’s health', 'Bring it to 0, and pick up every stone in the same path, to beat the board. It’s full again on every try.'];
+      case 'you-armour': return ['Your armour', 'Takes damage and burn before your health does. Poison goes straight past it. Lasts this path.'];
+      case 'board-armour': return ['The board’s armour', 'Takes your damage and burn before the board’s health does. Poison goes straight past it.'];
+      case 'you-poison': return ['Poison on you', 'You take this much every time a stone is picked up, for the rest of the path. Armour doesn’t help.'];
+      case 'board-poison': return ['Poison on the board', 'The board takes this much every time a stone is picked up, for the rest of the path. Poison early is worth the most.'];
+      case 'you-burn': return ['Burn on you', 'You take this much every time a stone is picked up. It grows when Embers come in a row, and dies down by 1 after other stones.'];
+      case 'board-burn': return ['Burn on the board', 'The board takes this much every time a stone is picked up. It grows when you pick Fire in a row, and dies down by 1 after other stones.'];
+      case 'walk': return walking
+        ? ['Give up', 'Ends this path. The board is set up again as you placed it; the damage you took stays.']
+        : ['Walk', 'Start walking: tap the stones one by one. A path that can’t pick up everything fails, and your wounds stay.'];
+      case 'clear': return ['Clear my stones', 'Takes all your stones off the board, back into your hand.'];
       case 'bag': {
         const counts = new Map();
         for (const s of run.bag) counts.set(s.kind, (counts.get(s.kind) ?? 0) + 1);
-        const list = [...counts].map(([k, c]) => `${c} ${kind(k).name}`).join(', ');
-        return ['Your bag', `${run.bag.length} stones: ${list}. ${run.inBag} still in the bag on this board. Picked-up stones are shuffled back in.`];
+        return ['Your bag', `${[...counts].map(([k, c]) => `${c} ${kind(k).name}`).join(', ')}. You draw a hand of ${run.field.handSize} from it on every board. Stones are never used up; the teahouse adds more.`];
       }
-      case 'coins': return ['Coins (文)', 'Spend them in the teahouse. You get them for winning a board, for unused paths, from coin stones, and as interest: +1 for every 5 you hold when a board is won (at most 5).'];
-      case 'master': return [f?.master?.name ?? 'Master', `${f?.master?.text ?? ''} Beat it to go on.`];
+      case 'coins': return ['Coins (文)', 'Spend them in the teahouse. You get them for beating a board (more on the first try), from coin stones, and as interest: +1 for every 5 you hold (at most 5).'];
+      case 'master': return [f?.master?.name ?? 'Master', `A master board, with a rule of its own: ${f?.master?.text ?? ''}`];
       case 'charm': { const c = run.charms[Number(arg)]; return c ? [c.name, `${c.text} Always on. Sells for ${c.price} 文.`] : null; }
       case 'empty-charm': return ['Empty charm slot', 'Charms change the rules while you hold them. Buy them in the teahouse.'];
       case 'reroll': return ['Reroll', 'New things for sale. Costs 1 more each time.'];
@@ -809,7 +843,7 @@
       const node = e.target.closest?.('[data-tip]');
       clearTimeout(hoverTimer);
       if (!node) return hide();
-      hoverTimer = setTimeout(() => show(node), 220);
+      hoverTimer = setTimeout(() => show(node), 250);
     });
     document.addEventListener('pointerdown', (e) => {
       hide();
@@ -825,7 +859,6 @@
     document.addEventListener('pointermove', (e) => {
       if (pressAt && Math.hypot(e.clientX - pressAt[0], e.clientY - pressAt[1]) > 10) cancel();
     });
-    // the tap that ends a long press doesn't also do something
     document.addEventListener('click', (e) => {
       if (!swallowClick) return;
       swallowClick = false;
@@ -862,8 +895,9 @@
       pick: (n) => tone(420 + Math.min(n, 24) * 14, 70, 'triangle'),
       place: () => tone(300, 60, 'sine', 0.05),
       reject: () => tone(140, 120, 'square', 0.03),
-      score: (i, k) => tone((k === 'times' ? 660 : k === 'mult' ? 520 : k === 'none' ? 200 : 380) * Math.pow(1.025, Math.min(i, 50)), 55, k === 'times' ? 'sawtooth' : 'triangle', 0.04),
-      total: () => { tone(523, 160); setTimeout(() => tone(784, 220), 90); },
+      boom: (n) => { tone(90, 260, 'sawtooth', 0.05); if (n >= 40) setTimeout(() => tone(60, 380, 'square', 0.04), 80); },
+      event: (k) => tone({ damage: 520, hurt: 150, heal: 660, armour: 440 }[k] ?? 360, 70, k === 'hurt' ? 'square' : 'triangle', 0.035),
+      win: () => { tone(523, 160); setTimeout(() => tone(659, 160), 100); setTimeout(() => tone(784, 260), 200); },
     };
   })();
 
@@ -876,18 +910,29 @@
     const [x, y] = node.dataset.key.split(',').map(Number);
     tapPoint(x, y);
   });
-  el.lift.addEventListener('click', () => {
-    lifting = !lifting;
-    selected = null;
-    say(lifting ? 'Tap a stone to take it into your hand.' : '');
-    update();
+  el.walk.addEventListener('click', async () => {
+    if (busy) return;
+    if (!walking) {
+      walking = true;
+      selected = null;
+      say('Tap the stone to start on, then the next, and the next. Every stone has to be picked up.');
+      return update();
+    }
+    if (!moves().length) { walking = false; say(''); return update(); }
+    await act('/giveup', {}, 'Given up. Your wounds stay. Change your stones and try again.');
   });
-  el.undo.addEventListener('click', undo);
-  el.endPath.addEventListener('click', endPath);
+  el.redraw.addEventListener('click', () => { selected = null; act('/redraw', {}, 'New stones drawn.'); });
+  el.clear.addEventListener('click', async () => {
+    for (const p of field().pieces.filter((q) => !q.enemy)) {
+      try { ({ run } = await call('/take', { x: p.x, y: p.y })); } catch { break; }
+    }
+    render();
+  });
   $('btnBegin').addEventListener('click', () => act('/start', {}));
   $('btnAgain').addEventListener('click', () => act('/start', {}));
-  $('btnContinue').addEventListener('click', () => act('/continue', {}, el.shopNote));
-  el.reroll.addEventListener('click', () => act('/reroll', {}, el.shopNote));
+  $('btnContinue').addEventListener('click', () => shopAct('/continue', {}));
+  el.reroll.addEventListener('click', () => shopAct('/reroll', {}));
+  el.rest.addEventListener('click', () => shopAct('/rest', {}));
   el.bag.addEventListener('click', () => tips.show(el.bag));
   el.abandon.addEventListener('click', async () => {
     if (!confirm('Abandon this journey?')) return;
@@ -895,10 +940,7 @@
     render();
   });
   document.addEventListener('keydown', (e) => {
-    if (run?.phase !== 'board') return;
-    if (e.key === 'Enter') endPath();
-    if (e.key === 'Backspace' || (e.key === 'z' && (e.ctrlKey || e.metaKey))) { e.preventDefault(); undo(); }
-    if (e.key === 'Escape' && (selected !== null || lifting)) { selected = null; lifting = false; say(''); update(); }
+    if (e.key === 'Escape' && selected !== null) { selected = null; say(''); update(); }
   });
 
   (async function boot() {

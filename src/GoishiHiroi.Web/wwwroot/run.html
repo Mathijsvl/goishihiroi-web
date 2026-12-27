@@ -13,7 +13,7 @@
   <link rel="stylesheet" href="/css/run.css?v=2">
   <script src="/js/run.js?v=2" defer></script>
 </head>
-<!-- 道中 Dōchū: the roguelite. Dev only while it's tried out (the server hides this page otherwise). -->
+<!-- 道中 Dōchū: the roguelite, battle version. Dev only while it's tried out (the server hides this page otherwise). -->
 <body class="run-page">
   <main class="run">
     <header class="run-bar">
@@ -28,14 +28,15 @@
     <!-- before a journey -->
     <section class="run-start" id="screenStart" hidden>
       <p class="run-start-jp" lang="ja">道中</p>
-      <h1>Your path is your poker hand</h1>
+      <h1>Fight your way through the board</h1>
       <ol class="run-how">
-        <li>Stones from your bag are dealt onto the board, and you hold a few in your hand. <b>Place</b> them wherever you like.</li>
-        <li><b>Walk a path</b> with the usual rules: the first stone in a line, never turning back.</li>
-        <li>Every stone <b>fires in the order you pick it up</b>. <span class="k-white">White</span> adds points, <span class="k-black">black</span> adds mult, and every turn in your path adds +1 mult.</li>
-        <li>Points × mult is what the path scores. You have <b>three paths</b> to reach the target. Clear the whole board in one path for <b>×5</b>.</li>
+        <li>Every board starts with <b>enemy stones</b> on it. You draw <b>five stones</b> from your bag and <b>place them</b> wherever you like. Don’t like your hand? Redraw it.</li>
+        <li>Then <b>walk one path</b> that picks up every stone, yours and the enemies’, with the usual rules: the first stone in a line, never turning back.</li>
+        <li>Every stone <b>fires as you pick it up</b>. Yours damage the board, poison or burn it, give you armour or heal you. Enemy stones hit back, and <b>don’t wait</b>: each one still on the board hits you for 1 with every stone you pick up.</li>
+        <li>A stone you reach <b>after a turn fires twice</b>. Yours, and the enemy’s.</li>
+        <li>Bring the board’s health to 0 and clear it in one go to beat it. A path that fails costs you nothing but the damage you took, and <b>your health carries over</b> from board to board.</li>
       </ol>
-      <p>After every board, the teahouse: a free stone for your bag, and charms that bend the rules. Eight boards to Kyoto.</p>
+      <p>After every board, the teahouse: a free stone for your bag, charms, and a rest. Eight boards to Kyoto.</p>
       <button type="button" class="btn btn-primary" id="btnBegin">Begin the journey</button>
     </section>
 
@@ -46,32 +47,30 @@
         <span class="run-master" id="master" data-tip="master" hidden></span>
       </div>
 
-      <div class="run-target">
-        <div class="run-score" data-tip="score"><b id="score">0</b><span> / <span id="target">0</span></span></div>
-        <div class="run-meter" data-tip="score"><i id="meter"></i></div>
-        <div class="run-paths" id="paths" data-tip="paths" aria-label="Paths left"></div>
-      </div>
-
-      <div class="run-tally" id="tally" aria-live="polite">
-        <span class="tally-box" data-tip="points"><span class="tally-chips" id="chips">0</span><small>points</small></span>
-        <span class="tally-x">×</span>
-        <span class="tally-box" data-tip="mult"><span class="tally-mult" id="mult">1</span><small>mult</small></span>
-        <span class="tally-total" id="total" data-tip="total"></span>
+      <div class="hud">
+        <div class="hud-side you" id="hudYou">
+          <div class="hud-head"><span class="hud-name">You</span><span class="hud-badges" id="youBadges"></span></div>
+          <div class="hud-bar" data-tip="you-health"><i id="youBar"></i><span id="youText"></span></div>
+        </div>
+        <div class="hud-side foe" id="hudBoard">
+          <div class="hud-head"><span class="hud-name">Board</span><span class="hud-badges" id="boardBadges"></span></div>
+          <div class="hud-bar" data-tip="board-health"><i id="boardBar"></i><span id="boardText"></span></div>
+        </div>
       </div>
 
       <svg class="board run-board" id="board" role="group" aria-label="Board"></svg>
 
       <p class="run-note" id="note" aria-live="polite"></p>
 
-      <div class="run-hand">
-        <span class="hand-label" data-tip="hand-label">Hand</span>
+      <div class="run-hand" id="handWrap">
+        <span class="hand-label" data-tip="hand-label" id="handLabel">Your hand</span>
         <div class="hand-stones" id="hand" aria-label="Your hand"></div>
       </div>
 
       <div class="run-actions">
-        <button type="button" class="btn" id="btnLift" data-tip="lift">Lift</button>
-        <button type="button" class="btn" id="btnUndo">Undo</button>
-        <button type="button" class="btn btn-primary" id="btnEndPath">End path</button>
+        <button type="button" class="btn" id="btnClear" data-tip="clear">Clear my stones</button>
+        <button type="button" class="btn" id="btnRedraw" data-tip="redraw">Redraw</button>
+        <button type="button" class="btn btn-primary" id="btnWalk" data-tip="walk">Walk</button>
       </div>
 
       <div class="run-loadout">
@@ -79,10 +78,15 @@
       </div>
     </section>
 
-    <!-- the teahouse, after a board is won -->
+    <!-- the teahouse, after a board is beaten -->
     <section class="run-shop" id="screenShop" hidden>
       <h2><span lang="ja">茶屋</span> Teahouse</h2>
       <p class="shop-reward" id="reward"></p>
+
+      <div class="shop-rest">
+        <span id="restText"></span>
+        <button type="button" class="btn" id="btnRest">Rest</button>
+      </div>
 
       <h3>A stone for your bag, free</h3>
       <div class="shop-offers" id="gifts"></div>
@@ -97,7 +101,7 @@
       <div class="shop-owned" id="owned"></div>
 
       <h3 id="bagTitle">Your bag</h3>
-      <p class="shop-hint">A thinner bag deals your best stones more often. You can take out one stone per visit.</p>
+      <p class="shop-hint">You draw your hand from all of these. A thinner bag draws your best stones more often; you can take out one stone per visit.</p>
       <div class="bag-list" id="bagList"></div>
 
       <p class="run-note" id="shopNote" aria-live="polite"></p>

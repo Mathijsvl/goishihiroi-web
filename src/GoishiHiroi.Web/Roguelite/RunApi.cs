@@ -35,13 +35,17 @@ public static class RunApi
 
         // GET  /api/run              → the run in progress, or { run: null }
         // POST /api/run/start        → a new journey
-        // POST /api/run/preview      → the score a turn would get, without playing it (the live score)
-        // POST /api/run/play         → plays a turn: { lifts: [{x,y}], places: [{stone,x,y}], moves: [{x,y}] }
+        // POST /api/run/place        → puts one of your stones on an empty point: { stone, x, y }
+        // POST /api/run/take         → takes one of your stones off the board, back into your hand: { x, y }
+        // POST /api/run/step         → picks up the stone at { x, y }: what it did, and how the path ended (if it did)
+        // POST /api/run/redraw       → swaps the stones in your hand you haven't placed for new ones
+        // POST /api/run/giveup       → ends the path being walked (your wounds stay)
         // POST /api/run/gift         → takes one of the free stones in the teahouse: { slot }
         // POST /api/run/buy          → { slot }
         // POST /api/run/sell         → a charm: { id }
+        // POST /api/run/rest         → health back for coins
         // POST /api/run/remove       → a stone out of the bag: { stone }
-        // POST /api/run/reroll       → new offers in the teahouse
+        // POST /api/run/reroll       → new things for sale
         // POST /api/run/continue     → leave the teahouse for the next board
         // POST /api/run/abandon      → ends the run
 
@@ -57,35 +61,35 @@ public static class RunApi
             return Results.Ok(new { run = (RunDto?)null });
         });
 
-        run.MapPost("/preview", (TurnRequest body, HttpContext http, RunStore runs, IProgressStore store) =>
-            With(http, runs, store, r =>
-            {
-                var (result, error) = r.Preview(body.ToTurn());
-                return result is null ? Fail(error!) : Results.Ok(new { result });
-            }));
+        run.MapPost("/place", (PlaceRequest body, HttpContext http, RunStore runs, IProgressStore store) =>
+            With(http, runs, store, r => Answer(r, r.Place(body.Stone, new Cell(body.X, body.Y)))));
 
-        run.MapPost("/play", (TurnRequest body, HttpContext http, RunStore runs, IProgressStore store) =>
+        run.MapPost("/take", (SpotRequest body, HttpContext http, RunStore runs, IProgressStore store) =>
+            With(http, runs, store, r => Answer(r, r.Take(new Cell(body.X ?? -1, body.Y ?? -1)))));
+
+        run.MapPost("/step", (SpotRequest body, HttpContext http, RunStore runs, IProgressStore store) =>
             With(http, runs, store, r =>
             {
-                var (result, error) = r.Play(body.ToTurn());
+                var (result, error) = r.Step(new Cell(body.X ?? -1, body.Y ?? -1));
                 return result is null ? Fail(error!) : Results.Ok(new { result, run = Dto(r) });
             }));
 
+        run.MapPost("/redraw", (HttpContext http, RunStore runs, IProgressStore store) =>
+            With(http, runs, store, r => Answer(r, r.Redraw())));
+        run.MapPost("/giveup", (HttpContext http, RunStore runs, IProgressStore store) =>
+            With(http, runs, store, r => Answer(r, r.GiveUp())));
         run.MapPost("/gift", (SlotRequest body, HttpContext http, RunStore runs, IProgressStore store) =>
             With(http, runs, store, r => Answer(r, r.TakeGift(body.Slot))));
-
         run.MapPost("/buy", (SlotRequest body, HttpContext http, RunStore runs, IProgressStore store) =>
             With(http, runs, store, r => Answer(r, r.Buy(body.Slot))));
-
         run.MapPost("/sell", (SellRequest body, HttpContext http, RunStore runs, IProgressStore store) =>
             With(http, runs, store, r => Answer(r, r.Sell(body.Id ?? ""))));
-
+        run.MapPost("/rest", (HttpContext http, RunStore runs, IProgressStore store) =>
+            With(http, runs, store, r => Answer(r, r.Rest())));
         run.MapPost("/remove", (RemoveRequest body, HttpContext http, RunStore runs, IProgressStore store) =>
             With(http, runs, store, r => Answer(r, r.RemoveStone(body.Stone))));
-
         run.MapPost("/reroll", (HttpContext http, RunStore runs, IProgressStore store) =>
             With(http, runs, store, r => Answer(r, r.Reroll())));
-
         run.MapPost("/continue", (HttpContext http, RunStore runs, IProgressStore store) =>
             With(http, runs, store, r => Answer(r, r.Continue())));
     }
@@ -107,37 +111,34 @@ public static class RunApi
         if (r is null) return null;
         var b = r.Board!;
         var master = Catalog.Master(b.Master);
-        StoneDto Stone(int id, int? x = null, int? y = null)
-        {
-            var s = r.Stone(id)!;
-            return new StoneDto(s.Id, s.Kind, s.Grow, x, y);
-        }
+        var p = b.Path;
 
         return new RunDto(
-            r.Phase.ToString().ToLowerInvariant(), r.BoardNumber, Run.Boards, r.Coins, r.Seed,
+            r.Phase.ToString().ToLowerInvariant(), r.BoardNumber, Run.Boards, r.Coins, r.Health, r.MaxHealth, r.Seed,
             r.Charms.Select(id => Charm(id, Run.SellPrice(id))).ToArray(), Run.CharmSlots,
-            r.Bag.Select(s => new StoneDto(s.Id, s.Kind, s.Grow, null, null)).OrderBy(s => s.Kind).ToArray(), r.DrawPile.Count,
+            r.Bag.Select(s => new HandDto(s.Id, s.Kind)).OrderBy(s => s.Kind).ToArray(),
             new BoardDto(
-                b.Number, b.Size, b.Target, b.Score, b.PathsLeft, b.PathsTotal, b.LiftsLeft,
-                b.Stones.Select(kv => Stone(kv.Value, kv.Key.X, kv.Key.Y))
-                    .Concat(b.Rocks.Select(c => new StoneDto(0, Catalog.Rock, 0, c.X, c.Y))).ToArray(),
-                b.Hand.Select(id => Stone(id)).ToArray(),
+                b.Number, b.Size, b.MaxHealth, b.Tries, r.HandSizeNow, b.RedrawsLeft, r.DrawPile.Count + r.Discards.Count,
+                b.Layout.Select(kv => new PieceDto(kv.Key.X, kv.Key.Y, kv.Value.Kind, kv.Value.Stone, kv.Value.Enemy)).ToArray(),
+                b.Hand.Select(id => new HandDto(id, r.Stone(id)!.Kind)).ToArray(),
                 master is null ? null : new MasterDto(master.Name, master.Text),
-                b.Master == "mountain", b.Master == "thin"),
+                p is null ? null : new PathDto(
+                    p.Moves.Select(c => new[] { c.X, c.Y }).ToArray(),
+                    p.BoardHealth, p.BoardArmour, p.BoardPoison, p.BoardBurn, p.Armour, p.Poison, p.Burn)),
             r.Phase == RunPhase.Shop
                 ? new ShopDto(
-                    r.Gifts.Select((id, i) => new OfferDto(i, "stone", StoneItem(id), 0, r.GiftTaken)).ToArray(),
-                    r.Shop.Select((o, i) => new OfferDto(i, o.Kind, o.Kind == "charm" ? Charm(o.Id, o.Price) : StoneItem(o.Id), o.Price, o.Sold)).ToArray(),
-                    r.RerollCost, Run.RemoveCost, r.RemovedThisVisit, r.LastReward)
+                    r.Gifts.Select((id, i) => new OfferDto(i, "stone", Stone(id), 0, r.GiftTaken)).ToArray(),
+                    r.Shop.Select((o, i) => new OfferDto(i, o.Kind, o.Kind == "charm" ? Charm(o.Id, o.Price) : Stone(o.Id), o.Price, o.Sold)).ToArray(),
+                    r.RerollCost, Run.RestCost, Run.RestHealth, Run.RemoveCost, Run.SmallestBag, r.RemovedThisVisit, r.LastReward)
                 : null,
-            new SummaryDto(r.TotalScore, r.BestPath, r.BoardsWon, r.Clears),
-            Kinds);
+            new SummaryDto(r.BoardsWon, r.Tries, r.FirstTry),
+            KindsOn(r.BoardNumber));
+    }
 
-        static ItemDto StoneItem(string id)
-        {
-            var s = Catalog.Stone(id)!;
-            return new ItemDto(s.Id, s.Name, s.Kanji, s.Text, s.Rarity.ToString().ToLowerInvariant(), s.Price);
-        }
+    private static ItemDto Stone(string id)
+    {
+        var s = Catalog.Stone(id)!;
+        return new ItemDto(s.Id, s.Name, s.Kanji, s.Text, s.Rarity.ToString().ToLowerInvariant(), s.Price);
     }
 
     private static ItemDto Charm(string id, int price)
@@ -146,38 +147,35 @@ public static class RunApi
         return new ItemDto(c.Id, c.Name, c.Kanji, c.Text, c.Rarity.ToString().ToLowerInvariant(), price);
     }
 
-    /// <summary>What every kind of stone is, for the page to draw and explain.</summary>
-    private static readonly Dictionary<string, KindDto> Kinds = Catalog.Stones
-        .Select(s => new KindDto(s.Id, s.Name, s.Kanji, s.Text))
-        .Append(new KindDto(Catalog.Rock, "Rock", "岩", "Can’t be picked up, and blocks the line."))
-        .ToDictionary(k => k.Id);
+    /// <summary>What every kind of stone is, for the page to draw and explain; enemy numbers as on this board.</summary>
+    private static Dictionary<string, KindDto> KindsOn(int board) => Catalog.Stones
+        .ToDictionary(s => s.Id, s => new KindDto(s.Id, s.Name, s.Kanji, s.Enemy ? Catalog.EnemyText(s.Id, board) : s.Text, s.Enemy));
 
-    private sealed record Spot(int X, int Y);
+    private sealed record SpotRequest(int? X, int? Y);
     private sealed record PlaceRequest(int Stone, int X, int Y);
-    private sealed record TurnRequest(Spot[]? Lifts, PlaceRequest[]? Places, Spot[]? Moves)
-    {
-        public Turn ToTurn() => new(
-            (Lifts ?? []).Select(s => new Cell(s.X, s.Y)).ToArray(),
-            (Places ?? []).Select(p => new Placement(p.Stone, new Cell(p.X, p.Y))).ToArray(),
-            (Moves ?? []).Select(s => new Cell(s.X, s.Y)).ToArray());
-    }
     private sealed record SlotRequest(int Slot);
     private sealed record SellRequest(string? Id);
     private sealed record RemoveRequest(int Stone);
 
     // Phase: board, shop, won or lost.
-    private sealed record RunDto(string Phase, int Board, int Boards, int Coins, int Seed,
-        ItemDto[] Charms, int CharmSlots, StoneDto[] Bag, int InBag, BoardDto Field, ShopDto? Shop, SummaryDto Summary,
+    private sealed record RunDto(string Phase, int Board, int Boards, int Coins, int Health, int MaxHealth, int Seed,
+        ItemDto[] Charms, int CharmSlots, HandDto[] Bag, BoardDto Field, ShopDto? Shop, SummaryDto Summary,
         Dictionary<string, KindDto> Kinds);
-    private sealed record BoardDto(int Number, int Size, long Target, long Score, int PathsLeft, int PathsTotal, int LiftsLeft,
-        StoneDto[] Stones, StoneDto[] Hand, MasterDto? Master, bool OnlyLeft, bool NoTurnMult);
-    // A stone you own (id, kind, a Snowball's growth), with where it is on the board. Rocks have id 0.
-    private sealed record StoneDto(int Id, string Kind, int Grow, int? X, int? Y);
-    private sealed record KindDto(string Id, string Name, string Kanji, string Text);
+    // InBag: the stones still to draw on this board.
+    private sealed record BoardDto(int Number, int Size, int MaxHealth, int Tries, int HandSize, int Redraws, int InBag,
+        PieceDto[] Pieces, HandDto[] Hand,
+        MasterDto? Master, PathDto? Path);
+    // A stone on the board: Stone is its id in your bag (null for enemy stones).
+    private sealed record PieceDto(int X, int Y, string Kind, int? Stone, bool Enemy);
+    private sealed record HandDto(int Id, string Kind);
+    private sealed record PathDto(int[][] Moves, int BoardHealth, int BoardArmour, int BoardPoison, int BoardBurn,
+        int Armour, int Poison, int Burn);
+    private sealed record KindDto(string Id, string Name, string Kanji, string Text, bool Enemy);
     private sealed record MasterDto(string Name, string Text);
     // Tag: the rarity.
     private sealed record ItemDto(string Id, string Name, string Kanji, string Text, string Tag, int Price);
-    private sealed record ShopDto(OfferDto[] Gifts, OfferDto[] Offers, int RerollCost, int RemoveCost, bool Removed, string? Reward);
+    private sealed record ShopDto(OfferDto[] Gifts, OfferDto[] Offers, int RerollCost, int RestCost, int RestHealth,
+        int RemoveCost, int SmallestBag, bool Removed, string? Reward);
     private sealed record OfferDto(int Slot, string Kind, ItemDto Item, int Price, bool Sold);
-    private sealed record SummaryDto(long TotalScore, long BestPath, int BoardsWon, int Clears);
+    private sealed record SummaryDto(int BoardsWon, int Tries, int FirstTry);
 }

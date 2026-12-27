@@ -7,212 +7,282 @@ public sealed class BagStone
 {
     public required int Id { get; init; }
     public required string Kind { get; init; }
-    public int Grow { get; set; } // a Snowball's extra points, for the rest of the run
 }
 
-/// <summary>A stone from your hand put on an empty point.</summary>
-public sealed record Placement(int Stone, Cell Cell);
+/// <summary>A stone on the board: one of yours (with its id in your bag) or an enemy stone.</summary>
+public sealed record Piece(string Kind, int? Stone = null)
+{
+    public bool Enemy => Catalog.Stone(Kind)?.Enemy == true;
+    public bool Yours => Stone is not null;
+}
 
 /// <summary>
-/// One turn, as the player sends it: first stones lifted off the board into the hand, then stones
-/// placed from the hand, then the path walked over the board as it is then.
+/// One board of a run. Enemy stones stand on it; you place your own stones from your hand. To beat
+/// it, clear every stone in one path, Goishi Hiroi style, and bring its health to 0 along the way.
 /// </summary>
-public sealed record Turn(IReadOnlyList<Cell> Lifts, IReadOnlyList<Placement> Places, IReadOnlyList<Cell> Moves);
-
-/// <summary>One board of a run: 8 × 8, dealt from your bag, with a target to reach in a few paths.</summary>
 public sealed class Board
 {
-    public required int Number { get; init; }       // 1–8; 4 and 8 are masters
+    public required int Number { get; init; }        // 1–8; 4 and 8 are masters
     public required int Size { get; init; }
-    public required long Target { get; init; }
+    public required int MaxHealth { get; init; }
     public string? Master { get; init; }
-    public required int Deal { get; init; }          // the board is filled up to this many stones after every path
-    public Dictionary<Cell, int> Stones { get; set; } = []; // stone ids
-    public HashSet<Cell> Rocks { get; init; } = [];
-    public List<int> Hand { get; set; } = [];
-    public int PathsLeft { get; set; }
-    public int PathsTotal { get; set; }
-    public int LiftsLeft { get; set; }
-    public long Score { get; set; }
+    public required Dictionary<Cell, Piece> Layout { get; init; } // the enemies, and your stones where you placed them
+    public List<int> Hand { get; init; } = [];        // your stones drawn and not placed (yet)
+    public int RedrawsLeft { get; set; }
+    public Attempt? Path { get; set; }                 // the path being walked, if any
+    public int Tries { get; set; } = 1;
 
     public bool IsMaster => Master is not null;
-    public bool Inside(Cell c) => c.X >= 0 && c.Y >= 0 && c.X < Size && c.Y < Size;
 }
 
-/// <summary>
-/// One step of the score, for the page to show one by one: "+10", "+2 mult", "×2".
-/// </summary>
-/// <param name="Kind">points, mult, times, coins, or none (a stone that did nothing, and why).</param>
-/// <param name="Label">Why, when it isn't just the stone: "Turn", "Echo", a charm's name.</param>
-/// <param name="Step">Which stone of the path it belongs to (0 is the first); null for what counts at the end.</param>
-public sealed record ScoreEvent(string Kind, double Amount, int? X = null, int? Y = null, string? Label = null, int? Step = null);
-
-public sealed record PathResult(IReadOnlyList<ScoreEvent> Events, long Points, double Mult, long Total, int Coins, bool Cleared);
-
-/// <summary>Checks a turn against the rules and scores the path: every stone fires in the order it's picked up.</summary>
-public static class PathPlay
+/// <summary>A path being walked: the fight so far.</summary>
+public sealed class Attempt
 {
-    private const int MaxFires = 2_000; // echoes of echoes can multiply; enough is enough
+    public required Dictionary<Cell, Piece> Left { get; init; }
+    public List<Cell> Moves { get; } = [];
+    public List<Piece> Picked { get; } = [];
+    public int BoardHealth { get; set; }
+    public int BoardArmour { get; set; }
+    public int BoardPoison { get; set; }
+    public int BoardBurn { get; set; }
+    public int Armour { get; set; }
+    public int Poison { get; set; }   // on you
+    public int Burn { get; set; }     // on you
+    public int Whet { get; set; }     // extra damage for Blades from Whetstones
+    public int Coins { get; set; }    // paid out only if the board is beaten
+    public int Overkill { get; set; } // damage past 0, for the Overkill charm
+}
 
-    /// <summary>
-    /// Null with a reason when the turn isn't allowed. With <paramref name="commit"/> false nothing
-    /// changes: that's the live score while a path is being walked.
-    /// </summary>
-    public static (PathResult? Result, string? Error) Play(Run run, Turn turn, bool commit = true)
+/// <summary>One thing that happened, for the page to show: "−5" on the board, "+5 armour" on you.</summary>
+/// <param name="Kind">
+/// damage, board-armour, board-heal, board-poison, board-burn (on the board);
+/// hurt, armour, heal, poison, burn, cleanse (on you); coins; none (nothing happened, and why).
+/// </param>
+/// <param name="Label">Why, when it isn't just the stone: "Poison", "Burn", "Echo", a charm.</param>
+public sealed record FightEvent(string Kind, int Amount, int X, int Y, string? Label = null);
+
+/// <summary>What one step did. Ended: "won", "lost" (your health ran out), "stuck" or "survived" (cleared, but the board lives).</summary>
+public sealed record StepResult(IReadOnlyList<FightEvent> Events, string? Ended);
+
+/// <summary>Walks a path one stone at a time; every stone fires as it's picked up, then poison and burn tick.</summary>
+public static class Fight
+{
+    public static (StepResult? Result, string? Error) Step(Run run, Cell cell)
     {
         var board = run.Board!;
-        if (board.PathsLeft <= 0) return (null, "No paths left.");
-        if (turn.Moves.Count == 0 || turn.Moves.Count > board.Size * board.Size) return (null, "A path needs at least one stone.");
-        if (turn.Lifts.Count > board.LiftsLeft) return (null, "No lifts left.");
         var has = (string charm) => run.Charms.Contains(charm);
+        var first = board.Path is null;
+        var path = board.Path ??= new Attempt
+        {
+            Left = new Dictionary<Cell, Piece>(board.Layout),
+            BoardHealth = board.MaxHealth,
+            BoardArmour = board.Master == "iron" ? 15 : 0,
+            Armour = has("shell") ? 4 : 0,
+        };
 
-        // ---- lift, then place
-        var stones = new Dictionary<Cell, int>(board.Stones);
-        var hand = new List<int>(board.Hand);
-        foreach (var c in turn.Lifts)
+        if (!path.Left.TryGetValue(cell, out var piece))
         {
-            if (!stones.Remove(c, out var id)) return (null, "Only a stone on the board can be lifted.");
-            hand.Add(id);
+            if (first) board.Path = null;
+            return (null, "That isn’t a stone.");
         }
-        foreach (var p in turn.Places)
+        if (!first)
         {
-            if (!hand.Remove(p.Stone)) return (null, "That stone isn’t in your hand.");
-            if (!board.Inside(p.Cell) || stones.ContainsKey(p.Cell) || board.Rocks.Contains(p.Cell)) return (null, "That point is taken.");
-            stones[p.Cell] = p.Stone;
-        }
-
-        // ---- walk
-        var moves = turn.Moves;
-        if (!stones.ContainsKey(moves[0])) return (null, "A path starts on a stone.");
-        var picked = new List<BagStone>();
-        var vectors = new List<(int dx, int dy)> { (0, 0) };
-        var around = new List<int>(); // for Lanterns: the stones around each one when it's picked up
-        for (var i = 0; i < moves.Count; i++)
-        {
-            var c = moves[i];
-            if (i > 0)
+            var at = path.Moves[^1];
+            var (dx, dy) = (Math.Sign(cell.X - at.X), Math.Sign(cell.Y - at.Y));
+            if ((dx != 0) == (dy != 0)) return (null, "Only up, down, left or right.");
+            if (path.Moves.Count > 1)
             {
-                var at = moves[i - 1];
-                var (dx, dy) = (Math.Sign(c.X - at.X), Math.Sign(c.Y - at.Y));
-                if ((dx != 0) == (dy != 0)) return (null, "Only up, down, left or right.");
-                var previous = vectors[^1];
-                if (previous != (0, 0) && (dx, dy) == (-previous.dx, -previous.dy)) return (null, "You can’t turn back.");
-                if (board.Master == "mountain" && previous != (0, 0) && (dx, dy) != previous && (dx, dy) != (previous.dy, -previous.dx))
-                    return (null, "On the mountain pass you may only go straight on or turn left.");
-                if (Landing(stones, board.Rocks, board.Size, at, dx, dy) != c) return (null, "That isn’t the next stone in that line.");
-                vectors.Add((dx, dy));
+                var before = path.Moves[^2];
+                if ((dx, dy) == (-Math.Sign(at.X - before.X), -Math.Sign(at.Y - before.Y))) return (null, "You can’t turn back.");
             }
-            if (!stones.TryGetValue(c, out var stoneId)) return (null, "That isn’t the next stone in that line.");
-            around.Add(Around(stones, board.Rocks, c));
-            picked.Add(run.Stone(stoneId)!);
-            stones.Remove(c);
+            if (Landing(path.Left, board.Size, at, dx, dy) != cell) return (null, "Only the first stone in a line can be picked up.");
         }
 
-        // ---- score: every stone fires in order
-        var events = new List<ScoreEvent>();
-        long points = 0;
-        double mult = 1;
-        var coins = 0;
+        path.Left.Remove(cell);
+        path.Moves.Add(cell);
+        path.Picked.Add(piece);
+
+        var events = new List<FightEvent>();
+        void Event(string kind, int amount, string? label = null) => events.Add(new(kind, amount, cell.X, cell.Y, label));
+        var bloodmoon = run.Board!.Master == "bloodmoon" ? 2 : 1;
+        var power = Catalog.EnemyPower(run.BoardNumber);
+
+        // Damage and burn hit the armour first; poison goes straight to health. The same on both
+        // sides. Health stops at 0, so healing after that starts from 0.
+        void Damage(int n, string? label = null, bool poison = false)
+        {
+            var blocked = poison ? 0 : Math.Min(path.BoardArmour, n);
+            path.BoardArmour -= blocked;
+            var dealt = n - blocked;
+            path.Overkill += Math.Max(0, dealt - path.BoardHealth);
+            path.BoardHealth = Math.Max(0, path.BoardHealth - dealt);
+            Event("damage", dealt, blocked > 0 ? $"{label ?? ""}{(label is null ? "" : ", ")}{blocked} blocked by armour" : label);
+        }
+
+        void HurtYou(int n, string? label = null, bool poison = false)
+        {
+            var blocked = poison ? 0 : Math.Min(path.Armour, n);
+            path.Armour -= blocked;
+            run.Health = Math.Max(0, run.Health - (n - blocked));
+            Event("hurt", n - blocked, blocked > 0 ? $"{label ?? ""}{(label is null ? "" : ", ")}{blocked} blocked by your armour" : label);
+        }
+
+        void Hurt(int n)
+        {
+            HurtYou(n * bloodmoon);
+            if (has("thorns")) Damage(3, "Thorny Skin");
+        }
+
+        // How many of this kind came right before it, in a row: for burn that builds up.
+        int InARow(string kind)
+        {
+            var count = 0;
+            for (var i = path.Picked.Count - 2; i >= 0 && path.Picked[i].Kind == kind; i--) count++;
+            return count;
+        }
+
+        // fires the stone at index i of the path (an Echo fires the one before it)
         var fires = 0;
-        int? step = 0;
-        var n = picked.Count;
-        var turned = Enumerable.Range(0, n).Select(i => i >= 2 && vectors[i] != vectors[i - 1]).ToArray();
-
-        void Event(string kind, double amount, Cell at, string? label) => events.Add(new(kind, amount, at.X, at.Y, label, step));
-        void Points(long p, Cell at, string? label = null) { points += p; Event("points", p, at, label); }
-        void Add(double m, Cell at, string? label = null) { mult += m; Event("mult", m, at, label); }
-        void Times(double m, Cell at, string? label = null) { mult *= m; Event("times", m, at, label); }
-        void Nothing(Cell at, string why) => Event("none", 0, at, why);
-
-        // Fires stone i; an Echo fires the one before it, shown where the Echo is.
-        void Fire(int i, Cell at, string? label)
+        void Fire(int i, string? label)
         {
-            if (++fires > MaxFires) return;
-            var s = picked[i];
-            switch (s.Kind)
+            if (++fires > 200) return;
+            var p = path.Picked[i];
+            switch (p.Kind)
             {
-                case "white": Points(10 + (has("heavy") ? 10 : 0), at, label); break;
-                case "black": Add(2, at, label); break;
-                case "snow": Points(5 + s.Grow, at, label); break;
-                case "red": Times(1.5, at, label); break;
-                case "lantern": Points(5 * around[i], at, label); break;
-                case "coin": coins += 2; Event("coins", 2, at, label); break;
-                case "gold":
-                    if (i == n - 1 || has("cat")) Times(2, at, label);
-                    else Nothing(at, "Gold only counts last");
+                case "blade": Damage(5 + (has("sharp") ? 2 : 0) + path.Whet, label); break;
+                case "lightning":
+                    var before = path.Picked.Take(i).Count(q => q.Kind == "lightning");
+                    Damage(3 << Math.Min(before, 16), label);
                     break;
-                case "kado":
-                    if (turned[i]) Times(2, at, label);
-                    else Nothing(at, "Only after a turn");
+                case "bomb": Damage(4 * Around(path.Left, path.Moves[i]), label); break;
+                case "thorn": Damage(path.Picked.Count, label); break;
+                case "venom":
+                    var venom = 2 + (has("sac") ? 1 : 0);
+                    path.BoardPoison += venom;
+                    Event("board-poison", venom, label);
                     break;
+                case "fire":
+                    var fire = (4 + (has("bellows") ? 2 : 0)) * (1 + InARow("fire"));
+                    path.BoardBurn += fire;
+                    Event("board-burn", fire, label);
+                    break;
+                case "armour":
+                    var armour = 5 + (has("bulwark") ? 3 : 0);
+                    path.Armour += armour;
+                    Event("armour", armour, label);
+                    break;
+                case "heal": Heal(5, label); break;
+                case "whet": path.Whet += 3; Event("none", 0, "Blades after this: +3"); break;
+                case "cleanse": path.Poison = 0; path.Burn = 0; Event("cleanse", 0, label); break;
+                case "coin": path.Coins += 2; Event("coins", 2, label); break;
                 case "echo":
-                    if (i == 0) { Nothing(at, "Nothing to echo"); break; }
-                    for (var r = 0; r < (has("shadow") ? 2 : 1); r++) Fire(i - 1, at, "Echo");
+                    if (i == 0) { Event("none", 0, "Nothing to echo"); break; }
+                    for (var r = 0; r < (has("shadow") ? 2 : 1); r++) Fire(i - 1, "Echo");
                     break;
+                case "oni": Hurt(power.Oni); break;
+                case "snake": path.Poison += power.Snake * bloodmoon; Event("poison", power.Snake * bloodmoon, label); break;
+                case "ember":
+                    var ember = power.Ember * bloodmoon * (1 + InARow("ember"));
+                    path.Burn += ember;
+                    Event("burn", ember, label);
+                    break;
+                case "guard": path.BoardArmour += power.Guard; Event("board-armour", power.Guard, label); break;
+                case "priest":
+                    var healed = Math.Min(power.Priest, board.MaxHealth - path.BoardHealth);
+                    path.BoardHealth += healed;
+                    Event("board-heal", healed, label);
+                    break;
+                default: Event("none", 0, "Nothing"); break;
             }
         }
 
-        var turnMult = board.Master == "thin" ? 0 : has("crane") ? 2 : 1;
-        for (var i = 0; i < n; i++)
+        void Heal(int n, string? label)
         {
-            step = i;
-            var at = moves[i];
-            if (i == 0 && has("abacus") && run.Coins >= 5) Add(run.Coins / 5, at, "Abacus");
-            if (turned[i] && turnMult > 0) Add(turnMult, at, "Turn");
-            Fire(i, at, null);
-            if (i == 0 && has("first")) Fire(i, at, "First Step");
-            if (i == n - 1 && has("last")) Fire(i, at, "Last Light");
+            var healed = Math.Min(n, run.MaxHealth - run.Health);
+            run.Health += healed;
+            Event("heal", healed, label);
         }
 
-        step = null;
-        var end = moves[^1];
-        if (n >= 10 && has("long")) Times(2, end, "Long Walk");
-        var cleared = stones.Count == 0;
-        if (cleared)
+        // A stone reached after a turn fires twice (three times with Whirlwind), yours or the enemy's.
+        var index = path.Picked.Count - 1;
+        var times = 1;
+        if (path.Moves.Count >= 3)
         {
-            Times(has("zen") ? 10 : 5, end, "Board cleared!");
-            coins += 5;
-            Event("coins", 5, end, "Clear bonus");
+            var (a, b, c) = (path.Moves[^3], path.Moves[^2], path.Moves[^1]);
+            if ((Math.Sign(b.X - a.X), Math.Sign(b.Y - a.Y)) != (Math.Sign(c.X - b.X), Math.Sign(c.Y - b.Y)))
+            {
+                times = has("whirlwind") ? 3 : 2;
+                Event("turn", times, $"Turn: fires {times}×");
+            }
+        }
+        for (var t = 0; t < times; t++) Fire(index, t == 0 ? null : "Turn");
+        if (first && has("first")) Fire(index, "First Strike");
+        var cleared = path.Left.Count == 0;
+        if (cleared && has("last")) Fire(index, "Last Word");
+
+        // ---- then poison and burn tick, on both sides
+        if (path.BoardPoison > 0)
+        {
+            Damage(path.BoardPoison, "Poison", poison: true);
+            if (has("plague")) path.BoardPoison = Math.Min(path.BoardPoison * 2, 100_000);
+        }
+        if (path.BoardBurn > 0)
+        {
+            Damage(path.BoardBurn, "Burn");
+            if (piece.Kind != "fire" && !has("wildfire")) path.BoardBurn--;
+        }
+        if (board.Master == "regrowth" && path.BoardHealth < board.MaxHealth)
+        {
+            var healed = Math.Min(2, board.MaxHealth - path.BoardHealth);
+            path.BoardHealth += healed;
+            Event("board-heal", healed, "Regrowth");
+        }
+        if (path.Poison > 0) HurtYou(path.Poison, "Poison", poison: true);
+        if (path.Burn > 0)
+        {
+            HurtYou(path.Burn, "Burn");
+            if (piece.Kind != "ember") path.Burn--;
         }
 
-        var total = (long)Math.Min(Math.Round(points * mult), 1e15);
-        var result = new PathResult(events, points, Math.Round(mult, 2), total, coins, cleared);
-        if (!commit) return (result, null);
+        // ---- enemy stones still on the board don't wait: each hits you every time a stone is picked up
+        var waiting = path.Left.Values.Count(p => p.Enemy);
+        if (waiting > 0 && run.Health > 0)
+            HurtYou(waiting * bloodmoon, waiting == 1 ? "An enemy waiting" : $"{waiting} enemies waiting");
 
-        // ---- it counts
-        board.Stones = stones;
-        board.Hand = hand;
-        board.LiftsLeft -= turn.Lifts.Count;
-        board.PathsLeft--;
-        board.Score += total;
-        foreach (var s in picked.Where(s => s.Kind == "snow")) s.Grow += has("avalanche") ? 10 : 5;
-        run.Coins += coins;
-        run.ReturnToBag(picked.Select(s => s.Id));
-        return (result, null);
+        // ---- how it ends
+        string? ended = null;
+        if (run.Health <= 0) ended = "lost";
+        else if (cleared) ended = path.BoardHealth <= 0 ? "won" : "survived";
+        else if (!CanMove(path, board.Size)) ended = "stuck";
+        return (new StepResult(events, ended), null);
     }
 
-    /// <summary>Where a move from <paramref name="from"/> lands: the first stone in that line. Null for a rock or none.</summary>
-    public static Cell? Landing(IReadOnlyDictionary<Cell, int> stones, IReadOnlySet<Cell> rocks, int size, Cell from, int dx, int dy)
+    /// <summary>Where a move from <paramref name="from"/> lands: the first stone in that line, if any.</summary>
+    public static Cell? Landing(IReadOnlyDictionary<Cell, Piece> stones, int size, Cell from, int dx, int dy)
     {
         for (int x = from.X + dx, y = from.Y + dy; x >= 0 && y >= 0 && x < size && y < size; x += dx, y += dy)
-        {
-            var c = new Cell(x, y);
-            if (rocks.Contains(c)) return null;
-            if (stones.ContainsKey(c)) return c;
-        }
+            if (stones.ContainsKey(new Cell(x, y))) return new Cell(x, y);
         return null;
     }
 
-    /// <summary>The stones and rocks on the 8 points around a point.</summary>
-    private static int Around(IReadOnlyDictionary<Cell, int> stones, IReadOnlySet<Cell> rocks, Cell c)
+    /// <summary>The stones on the 8 points around a point.</summary>
+    private static int Around(IReadOnlyDictionary<Cell, Piece> stones, Cell c)
     {
         var count = 0;
         for (var dy = -1; dy <= 1; dy++)
             for (var dx = -1; dx <= 1; dx++)
-            {
-                var o = new Cell(c.X + dx, c.Y + dy);
-                if ((dx, dy) != (0, 0) && (stones.ContainsKey(o) || rocks.Contains(o))) count++;
-            }
+                if ((dx, dy) != (0, 0) && stones.ContainsKey(new Cell(c.X + dx, c.Y + dy))) count++;
         return count;
+    }
+
+    private static bool CanMove(Attempt path, int size)
+    {
+        var at = path.Moves[^1];
+        (int, int)? back = path.Moves.Count > 1
+            ? (-Math.Sign(at.X - path.Moves[^2].X), -Math.Sign(at.Y - path.Moves[^2].Y))
+            : null;
+        foreach (var (dx, dy) in new[] { (0, -1), (1, 0), (0, 1), (-1, 0) })
+            if ((dx, dy) != back && Landing(path.Left, size, at, dx, dy) is not null) return true;
+        return false;
     }
 }

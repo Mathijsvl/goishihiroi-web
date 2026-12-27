@@ -262,7 +262,8 @@ body.you-burning.you-poisoned::after { box-shadow: inset 0 0 90px rgba(90, 160, 
 .offer.sold { opacity: .4; }
 .offer-head { display: flex; align-items: center; gap: 10px; }
 .offer-kanji { font: 400 30px/1 var(--serif); }
-.offer-head .stone-icon { width: 36px; height: 36px; flex: none; }
+.offer-head .stone-icon { width: 52px; height: 52px; flex: none; filter: drop-shadow(0 3px 3px rgba(40, 25, 10, .25)); transition: transform .2s var(--ease); }
+.offer:not(.sold):hover .stone-icon { transform: translateY(-3px) rotate(-6deg) scale(1.06); }
 .shop-offers.done .offer:not(.sold) { opacity: .4; }
 .shop-hint { margin: -2px 0 10px; font-size: 13px; color: var(--ink-faint); }
 .bag-list { display: grid; gap: 6px; }
@@ -291,3 +292,29 @@ body.you-burning.you-poisoned::after { box-shadow: inset 0 0 90px rgba(90, 160, 
 .run-foot { text-align: center; padding-top: 8px; }
 .run-foot .link-btn { color: var(--ink-faint); }
 .run-foot .link-btn:hover { color: var(--shu); }
+
+/* the path's damage, counting up like a score */
+.tally { font: 700 .26px/1 var(--sans); text-anchor: middle; dominant-baseline: middle; fill: #6d665b; letter-spacing: .01px; transform-box: fill-box; transform-origin: center; pointer-events: none; }
+.tally.hot { fill: #b0281b; }
+.tally.bump { animation: tally-bump .25s var(--ease); }
+@keyframes tally-bump { 40% { transform: scale(1.18); } }
+
+/* a stone picked up bursts in its own colours */
+.burst-ring { transform-box: fill-box; transform-origin: center; animation: burst-ring .5s var(--ease) forwards; pointer-events: none; }
+@keyframes burst-ring { from { transform: scale(.8); opacity: .9; } to { transform: scale(1.8); opacity: 0; stroke-width: .01; } }
+.shard { animation: shard .55s var(--ease) forwards; pointer-events: none; }
+@keyframes shard { from { transform: translate(0, 0); opacity: 1; } to { transform: translate(var(--dx), var(--dy)); opacity: 0; } }
+
+/* a huge hit: a golden number over the whole board, a long quake, a flash */
+.big-pop.huge { font-size: 1.5px; fill: #d79a1c; stroke: #2a1a05; stroke-width: .08px; animation-duration: 1.6s; }
+.run-board.quake-huge { animation: quake .8s var(--ease); }
+.run-board.gold { animation: quake .8s var(--ease), gold-flash .9s var(--ease); }
+@keyframes gold-flash { 15% { filter: brightness(1.5) sepia(.7) saturate(2.5); } }
+
+/* a master board: a red frame that breathes, so it feels like a fight */
+.run-board.master:not(.burning):not(.poisoned) { animation: master-edge 2.4s ease-in-out infinite alternate; }
+@keyframes master-edge {
+  from { box-shadow: 0 0 0 2px rgba(176, 40, 27, .55), 0 0 10px rgba(176, 40, 27, .15), 0 6px 0 -1px var(--kaya-edge); }
+  to { box-shadow: 0 0 0 2px rgba(176, 40, 27, .85), 0 0 26px rgba(176, 40, 27, .4), 0 6px 0 -1px var(--kaya-edge); }
+}
+.offer.legendary { background: linear-gradient(115deg, var(--paper) 40%, #fbefd2 50%, var(--paper) 60%) 130% 0 / 250% 100%; animation: sheen 3.5s linear infinite; }

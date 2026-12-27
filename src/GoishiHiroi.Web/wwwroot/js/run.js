@@ -238,6 +238,36 @@
     layers.stones = svg('g', {}, el.board);
     layers.here = svg('g', {}, el.board);
     layers.fx = svg('g', {}, el.board);
+    // the damage of the path so far, counting up like a score
+    layers.tally = svg('text', { class: 'tally', x: (n - 1) / 2, y: -0.36 }, el.board);
+    setTally(pathDamage);
+  }
+
+  let pathDamage = 0;
+  function setTally(n, bump) {
+    if (!layers.tally) return;
+    layers.tally.textContent = n > 0 ? `${fmt(n)} damage this path` : '';
+    layers.tally.classList.toggle('hot', n >= field().maxHealth);
+    if (bump) {
+      layers.tally.classList.remove('bump');
+      void layers.tally.getBBox();
+      layers.tally.classList.add('bump');
+    }
+  }
+
+  /** A ring and a few shards where a stone was picked up, in its colours. */
+  function burst(x, y, k) {
+    const [light, mid] = LOOK[k] ?? ['#fff', '#888'];
+    const g = svg('g', { class: 'burst' }, layers.fx);
+    svg('circle', { class: 'burst-ring', cx: x, cy: y, r: 0.42, fill: 'none', stroke: mid, 'stroke-width': 0.08 }, g);
+    for (let i = 0; i < 7; i++) {
+      const t = (i / 7) * Math.PI * 2 + Math.random() * 0.5;
+      const d = 0.55 + Math.random() * 0.25;
+      const shard = svg('circle', { class: 'shard', cx: x, cy: y, r: 0.05 + Math.random() * 0.04, fill: i % 2 ? light : mid }, g);
+      shard.style.setProperty('--dx', `${Math.cos(t) * d}px`);
+      shard.style.setProperty('--dy', `${Math.sin(t) * d}px`);
+    }
+    setTimeout(() => g.remove(), 700);
   }
 
   function update() {
@@ -420,9 +450,12 @@
     busy = true;
     // what the HUD showed before this step, to count from
     const before = hudState();
+    const picked = stonesNow().get(key(x, y))?.kind;
+    if (moves().length === 0) { pathDamage = 0; setTally(0); }
     try {
       const { result, run: next } = await call('/step', { x, y });
       sound.pick(moves().length + 1);
+      if (picked) burst(x, y, picked);
       // show the stone gone and the path grown, then what it did
       const prevRun = run;
       run = next;
@@ -460,7 +493,7 @@
     const total = events.filter((e) => e.kind === 'damage').reduce((sum, e) => sum + e.amount, 0);
     for (const e of events) {
       switch (e.kind) {
-        case 'damage': s.boardHealth -= e.amount; if (e.label?.includes('blocked')) s.boardArmour = Math.max(0, s.boardArmour - Number(e.label.match(/(\d+) blocked/)?.[1] ?? 0)); hit(el.hudBoard); break;
+        case 'damage': pathDamage += e.amount; setTally(pathDamage, true); s.boardHealth -= e.amount; if (e.label?.includes('blocked')) s.boardArmour = Math.max(0, s.boardArmour - Number(e.label.match(/(\d+) blocked/)?.[1] ?? 0)); hit(el.hudBoard); break;
         case 'board-armour': s.boardArmour += e.amount; break;
         case 'board-heal': s.boardHealth += e.amount; break;
         case 'board-poison': s.boardPoison += e.amount; break;
@@ -483,13 +516,16 @@
       await sleep(e.label === 'Poison' || e.label === 'Burn' ? 220 : e.kind === 'turn' ? 420 : 300);
     }
     if (total >= 15) {
-      bigPop(`${fmt(total)}!`, total >= 40, events[0]);
-      el.board.classList.remove('quake');
+      // the bigger the hit, the bigger the moment: a number, a quake, and past 100 a golden flash
+      const huge = total >= 100;
+      bigPop(total >= 1000 ? `${fmt(total)}!!` : `${fmt(total)}!`, total >= 40, huge ? null : events[0], huge ? 'huge' : '');
+      el.board.classList.remove('quake', 'quake-small', 'quake-huge', 'gold');
       void el.board.getBoundingClientRect();
-      el.board.classList.add(total >= 40 ? 'quake' : 'quake-small');
-      setTimeout(() => el.board.classList.remove('quake', 'quake-small'), 600);
+      el.board.classList.add(huge ? 'quake-huge' : total >= 40 ? 'quake' : 'quake-small');
+      if (huge) el.board.classList.add('gold');
+      setTimeout(() => el.board.classList.remove('quake', 'quake-small', 'quake-huge', 'gold'), 900);
       sound.boom(total);
-      await sleep(500);
+      await sleep(huge ? 900 : 500);
     }
   }
 
@@ -564,10 +600,10 @@
   }
 
   /** A big number or word over the board: in the middle, or over a stone. */
-  function bigPop(text, loud, at) {
+  function bigPop(text, loud, at, extra = '') {
     const n = field().size;
     const [x, y] = at ? [Math.min(Math.max(at.x, 0.6), n - 1.6), Math.max(at.y - 0.2, 0.5)] : [(n - 1) / 2, (n - 1) / 2];
-    const t = svg('text', { class: `big-pop${loud ? ' clear' : ''}${at ? ' small' : ''}`, x, y }, layers.fx);
+    const t = svg('text', { class: `big-pop${loud ? ' clear' : ''}${at ? ' small' : ''}${extra ? ` ${extra}` : ''}`, x, y }, layers.fx);
     t.textContent = text;
     t.addEventListener('animationend', () => t.remove());
   }
@@ -750,6 +786,7 @@
     walking = !!f.path;
     el.where.textContent = `Board ${run.board} of ${run.boards}${f.master ? ' · Master' : ''}${f.tries > 1 ? ` · try ${f.tries}` : ''}`;
     el.master.hidden = !f.master;
+    el.board.classList.toggle('master', !!f.master);
     if (f.master) {
       el.master.replaceChildren();
       const b = document.createElement('b');

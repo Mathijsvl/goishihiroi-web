@@ -34,17 +34,26 @@ public sealed class Run
     private readonly Random _random;
     private int _nextStoneId = 1;
 
-    public Run(int seed)
+    public Run(int seed, string traveller = "ronin", int heat = 0)
     {
         Seed = seed;
         _random = new Random(seed);
         Coins = StartCoins;
         Health = MaxHealth = StartHealth;
-        foreach (var kind in Catalog.StartingBag) AddStone(kind);
+        var who = Catalog.Traveller(traveller) ?? Catalog.Travellers[0];
+        Traveller = who.Id;
+        Heat = Math.Clamp(heat, 0, Catalog.MaxHeat);
+        foreach (var kind in who.Bag) AddStone(kind);
+        if (who.Charm is not null) Charms.Add(who.Charm);
         NewBoard();
     }
 
     public int Seed { get; }
+    public string Traveller { get; }
+    public int Heat { get; }
+    /// <summary>How hard the enemies are: with heat, as if further along the road.</summary>
+    public int EnemyLevel => BoardNumber + Heat;
+    public bool Recorded { get; set; }   // counted in your records already
     public RunPhase Phase { get; private set; } = RunPhase.Board;
     public int BoardNumber { get; private set; } = 1;
     public int Coins { get; set; }
@@ -107,6 +116,7 @@ public sealed class Run
     {
         var master = BoardNumber % 4 == 0 ? Catalog.Masters[_random.Next(Catalog.Masters.Count)].Id : null;
         var (size, enemies, health) = Spec(BoardNumber);
+        health = (int)Math.Round(health * (1 + 0.15 * Heat));
         if (master == "swarm") enemies += 2;
 
         // The enemies stand on points of a walk that can be cleared in one path, so there's always

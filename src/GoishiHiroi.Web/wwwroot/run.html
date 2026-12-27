@@ -36,8 +36,20 @@
         <li>A stone you reach <b>after a turn fires twice</b>. Yours, and the enemy’s.</li>
         <li>Bring the board’s health to 0 and clear it in one go to beat it. A path that fails costs you nothing but the damage you took, and <b>your health carries over</b> from board to board.</li>
       </ol>
-      <p>After every board, the teahouse: a free stone for your bag, charms, and a rest. Eight boards to Kyoto.</p>
+      <p>After every board, the teahouse: a free stone for your bag, a rest, and a merchant of your choice. Eight boards to Kyoto.</p>
+      <h3 class="pick-title">Travel as</h3>
+      <div class="travellers" id="travellers"></div>
+      <div class="heat-row" id="heatRow" hidden>
+        <h3 class="pick-title">Heat</h3>
+        <div class="heat-pick" id="heat"></div>
+        <p class="heat-text" id="heatText"></p>
+      </div>
       <button type="button" class="btn btn-primary" id="btnBegin">Begin the journey</button>
+      <div class="history" id="history" hidden>
+        <h3 class="pick-title">Your journeys</h3>
+        <p class="history-sum" id="historySum"></p>
+        <ol class="history-list" id="historyList"></ol>
+      </div>
     </section>
 
     <!-- a board -->

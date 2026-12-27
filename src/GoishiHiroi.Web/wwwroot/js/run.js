@@ -49,6 +49,9 @@
   // ---------------------------------------------------------------- state
 
   let run = null;
+  let records = null;    // between journeys: what's unlocked, the last journeys
+  let traveller = 'ronin';
+  let heat = 0;
   let walking = false;   // false: placing your stones; true: walking the path
   let selected = null;   // the id of the stone from your hand about to be placed
   let busy = false;
@@ -901,7 +904,7 @@
   function render() {
     tips.hide();
     el.coins.hidden = el.bag.hidden = !run;
-    if (!run) return showScreen('start');
+    if (!run) { showScreen('start'); return renderStart(); }
     el.coins.textContent = fmt(run.coins);
     el.bag.textContent = `Bag ${run.bag.length}`;
     if (run.phase === 'shop') { showScreen('shop'); window.scrollTo(0, 0); renderShop(); return; }
@@ -912,7 +915,7 @@
     if (!wasShowing) window.scrollTo(0, 0);
     const f = field();
     walking = !!f.path;
-    el.where.textContent = `Board ${run.board} of ${run.boards}${f.master ? ' · Master' : ''}${f.tries > 1 ? ` · try ${f.tries}` : ''}`;
+    el.where.textContent = `Board ${run.board} of ${run.boards}${f.master ? ' · Master' : ''}${run.heat ? ` · Heat ${run.heat}` : ''}${f.tries > 1 ? ` · try ${f.tries}` : ''}`;
     el.master.hidden = !f.master;
     el.board.classList.toggle('master', !!f.master);
     if (f.master) {
@@ -945,6 +948,49 @@
       dd.textContent = value;
       el.stats.append(dt, dd);
     }
+  }
+
+  /** The start: who travels, at what heat, and how the last journeys went. */
+  function renderStart() {
+    if (!records) return;
+    const box = $('travellers');
+    box.replaceChildren(...records.travellers.map((t) => {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = `traveller${t.id === traveller ? ' chosen' : ''}${t.unlocked ? '' : ' locked'}`;
+      b.disabled = !t.unlocked;
+      const k = document.createElement('span');
+      k.className = 'traveller-kanji';
+      k.lang = 'ja';
+      k.textContent = t.unlocked ? t.kanji : '？';
+      const n = document.createElement('b');
+      n.textContent = t.name;
+      const d = document.createElement('span');
+      d.textContent = t.unlocked ? t.text : `Locked. ${t.unlock}`;
+      b.append(k, n, d);
+      b.addEventListener('click', () => { traveller = t.id; sound.place(); renderStart(); });
+      return b;
+    }));
+    $('heatRow').hidden = records.heatUnlocked === 0;
+    $('heat').replaceChildren(...Array.from({ length: records.heatUnlocked + 1 }, (_, i) => {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = `heat-step${i === heat ? ' chosen' : ''}`;
+      b.textContent = i === 0 ? 'None' : `${i}`;
+      b.addEventListener('click', () => { heat = i; renderStart(); });
+      return b;
+    }));
+    $('heatText').textContent = heat === 0
+      ? 'Win a journey to turn up the heat.'
+      : `Enemies hit as if ${heat} board${heat > 1 ? 's' : ''} further on, and boards have ${heat * 15}% more health.`;
+    $('history').hidden = records.journeys === 0;
+    $('historySum').textContent = `${records.journeys} journey${records.journeys === 1 ? '' : 's'}, ${records.wins} reached Kyoto. Furthest: ${records.bestBoard > 8 ? 'Kyoto' : `board ${records.bestBoard}`}.`;
+    $('historyList').replaceChildren(...records.history.map((h) => {
+      const li = document.createElement('li');
+      li.className = h.won ? 'won' : '';
+      li.textContent = `${h.traveller}${h.heat ? `, heat ${h.heat}` : ''}: ${h.won ? 'reached Kyoto' : `fell on board ${h.board}`}`;
+      return li;
+    }));
   }
 
   function say(text) { el.note.textContent = text; }
@@ -1202,8 +1248,15 @@
     }
     render();
   });
-  $('btnBegin').addEventListener('click', () => act('/start', {}));
-  $('btnAgain').addEventListener('click', () => act('/start', {}));
+  $('btnBegin').addEventListener('click', async () => {
+    try { ({ run, records } = await call('/start', { traveller, heat })); render(); } catch (e) { say(e.message); }
+  });
+  // after a journey: back to the start, to choose who travels next
+  $('btnAgain').addEventListener('click', async () => {
+    await call('/abandon', {});
+    ({ run, records } = await call(''));
+    render();
+  });
   $('btnContinue').addEventListener('click', () => shopAct('/continue', {}));
   el.reroll.addEventListener('click', () => { sound.shuffle(); deal(); shopAct('/reroll', {}); });
   el.rest.addEventListener('click', () => { sound.pour(); shopAct('/rest', {}); });
@@ -1219,7 +1272,7 @@
 
   (async function boot() {
     try {
-      ({ run } = await call(''));
+      ({ run, records } = await call(''));
     } catch (e) {
       el.screens.start.hidden = false;
       $('btnBegin').disabled = true;

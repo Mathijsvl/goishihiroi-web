@@ -461,3 +461,27 @@ body.you-burning.you-poisoned::after { box-shadow: inset 0 0 90px rgba(90, 160, 
 /* what an enemy will do, on a tag under it */
 .intent-tag { fill: rgba(40, 8, 4, .82); pointer-events: none; }
 .intent-text { font: 700 .13px/1 var(--sans); fill: #ffd9cf; text-anchor: middle; dominant-baseline: middle; pointer-events: none; }
+
+/* ---------- the start: who travels, the heat, the last journeys */
+.pick-title { margin: 22px 0 8px; font-size: 11px; letter-spacing: .12em; text-transform: uppercase; color: var(--ink-faint); font-weight: 600; text-align: left; }
+.travellers { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 10px; margin-bottom: 8px; }
+.traveller {
+  appearance: none; cursor: pointer; display: grid; justify-items: center; gap: 4px; padding: 12px 10px; text-align: center;
+  border: 1.5px solid var(--rule); border-radius: 10px; background: none; color: var(--ink-soft); font: 400 12px/1.35 var(--sans);
+  transition: transform .2s var(--ease), border-color .2s;
+}
+.traveller b { color: var(--ink); font-size: 14px; }
+.traveller-kanji { font: 400 34px/1 var(--serif); color: var(--ink); }
+.traveller:hover:not(:disabled) { transform: translateY(-3px); border-color: var(--ink-soft); }
+.traveller.chosen { border-color: var(--shu); box-shadow: 0 0 0 1px var(--shu), 0 0 18px -6px var(--shu); }
+.traveller.chosen .traveller-kanji { color: var(--shu); }
+.traveller.locked { opacity: .5; cursor: not-allowed; }
+.heat-pick { display: flex; gap: 6px; flex-wrap: wrap; }
+.heat-step { appearance: none; cursor: pointer; min-width: 40px; padding: 7px 10px; border: 1.5px solid var(--rule); border-radius: 999px; background: none; color: var(--ink-soft); font: 600 13px/1 var(--sans); }
+.heat-step.chosen { border-color: #e0661c; color: #fff; background: linear-gradient(#e0661c, #a8340c); }
+.heat-text { font-size: 13px; }
+.history { margin-top: 18px; }
+.history-sum { font-size: 13px; }
+.history-list { margin: 0; padding-left: 1.3em; text-align: left; font-size: 13px; color: var(--ink-soft); line-height: 1.7; }
+.history-list .won { color: #d8a23a; }
+.run-start .btn-primary { margin-top: 18px; }

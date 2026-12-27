@@ -17,6 +17,10 @@ public sealed record MerchantInfo(string Id, string Name, string Kanji, string L
 /// <summary>A finish on one of your stones, from the polisher (or now and then on a free stone).</summary>
 public sealed record EditionInfo(string Id, string Name, string Kanji, string Text, int Price);
 
+/// <summary>Who you travel as: a starting bag of your own, unlocked by playing.</summary>
+/// <param name="Unlock">How to unlock it, for the page; empty for the first.</param>
+public sealed record TravellerInfo(string Id, string Name, string Kanji, string Text, IReadOnlyList<string> Bag, string? Charm, string Unlock);
+
 /// <summary>The rule a master board adds.</summary>
 public sealed record MasterInfo(string Id, string Name, string Text);
 
@@ -113,6 +117,23 @@ public static class Catalog
         ("blood", "A price in blood", "血", "Lose 10 health. Get a rare stone, shiny.", 0),
         ("gamble", "The gamble", "賭", "Half the time a legendary charm. Otherwise nothing.", 4),
     ];
+
+    public static readonly IReadOnlyList<TravellerInfo> Travellers =
+    [
+        new("ronin", "The Ronin", "浪", "Blades and armour, and one Venom. A steady start.",
+            ["blade", "blade", "blade", "blade", "armour", "armour", "armour", "venom"], null, ""),
+        new("herbalist", "The Herbalist", "薬", "Poison first. Three Venom and a Wither.",
+            ["venom", "venom", "venom", "wither", "armour", "armour", "blade", "blade"], null, "Reach board 3."),
+        new("firewalker", "The Fire Walker", "焔", "Burn that builds. Three Fire and a jar of Oil.",
+            ["fire", "fire", "fire", "oil", "armour", "armour", "blade", "blade"], null, "Beat the master on board 4."),
+        new("trickster", "The Trickster", "奇", "Fewer stones, more tricks. Starts with Deep Pockets.",
+            ["blade", "blade", "blade", "mirror", "echo", "armour", "armour"], "pockets", "Finish a journey."),
+    ];
+
+    public static TravellerInfo? Traveller(string? id) => Travellers.FirstOrDefault(t => t.Id == id);
+
+    /// <summary>The highest heat: every step up makes enemies hit as if one board further on, and boards 15% tougher.</summary>
+    public const int MaxHeat = 5;
 
     public static MerchantInfo? Merchant(string? id) => Merchants.FirstOrDefault(m => m.Id == id);
     public static EditionInfo? Edition(string? id) => Editions.FirstOrDefault(e => e.Id == id);

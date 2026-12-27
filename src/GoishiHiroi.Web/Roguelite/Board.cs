@@ -110,7 +110,7 @@ public static class Fight
         var events = new List<FightEvent>();
         void Event(string kind, int amount, string? label = null) => events.Add(new(kind, amount, cell.X, cell.Y, label));
         var bloodmoon = run.Board!.Master == "bloodmoon" ? 2 : 1;
-        var power = Catalog.EnemyPower(run.BoardNumber);
+        var power = Catalog.EnemyPower(run.EnemyLevel);
 
         // Damage and burn hit the armour first; poison goes straight to health. The same on both
         // sides. Health stops at 0, so healing after that starts from 0.

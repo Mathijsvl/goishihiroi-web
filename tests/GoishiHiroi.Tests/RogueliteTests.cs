@@ -424,4 +424,45 @@ public class RogueliteTests
         Assert.Equal("shiny", run.Bag[^1].Edition);
         Assert.NotEqual(Rarity.Common, Catalog.Stone(run.Bag[^1].Kind)!.Rarity);
     }
+
+    [Fact]
+    public void Each_traveller_starts_with_a_bag_of_their_own()
+    {
+        var herbalist = new Run(5, "herbalist");
+        Assert.Equal(3, herbalist.Bag.Count(b => b.Kind == "venom"));
+        var trickster = new Run(5, "trickster");
+        Assert.Contains("pockets", trickster.Charms);
+        Assert.Equal(Run.HandSize + 1, trickster.HandSizeNow);
+    }
+
+    [Fact]
+    public void Heat_makes_boards_tougher_and_enemies_hit_harder()
+    {
+        var cool = new Run(9);
+        var hot = new Run(9, heat: 2);
+        Assert.True(hot.Board!.MaxHealth > cool.Board!.MaxHealth);
+        Assert.Equal(cool.EnemyLevel + 2, hot.EnemyLevel);
+    }
+
+    [Fact]
+    public void Records_unlock_travellers_and_heat()
+    {
+        var records = new Records();
+        Assert.False(records.Unlocked("herbalist"));
+        var run = RunOn(["b"], health: 1);
+        Walk(run, (0, 0));
+        records.Note(run);                   // on to board 2 is not yet board 3
+        for (var n = 2; n <= Run.Boards; n++)
+        {
+            run.Continue();
+            run.UseBoard(new Board { Number = n, Size = 6, MaxHealth = 1, Layout = new() { [new Cell(0, 0)] = new Piece("blade", run.Bag[0].Id) } });
+            run.Step(new Cell(0, 0));
+            records.Note(run);
+        }
+        Assert.Equal(RunPhase.Won, run.Phase);
+        Assert.True(records.Unlocked("herbalist") && records.Unlocked("firewalker") && records.Unlocked("trickster"));
+        Assert.Equal(1, records.HeatUnlocked);
+        records.Note(run);                   // counted once
+        Assert.Equal(1, records.Journeys);
+    }
 }

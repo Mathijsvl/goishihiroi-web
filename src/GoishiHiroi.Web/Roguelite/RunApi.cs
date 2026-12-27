@@ -13,10 +13,49 @@ namespace GoishiHiroi.Web.Roguelite;
 public sealed class RunStore
 {
     private readonly ConcurrentDictionary<Guid, Run> _runs = new();
+    private readonly ConcurrentDictionary<Guid, Records> _records = new();
 
     public Run? Get(Guid player) => _runs.GetValueOrDefault(player);
-    public Run Start(Guid player) => _runs[player] = new Run(RandomNumberGenerator.GetInt32(int.MaxValue));
+    public Run Start(Guid player, string traveller = "ronin", int heat = 0) =>
+        _runs[player] = new Run(RandomNumberGenerator.GetInt32(int.MaxValue), traveller, heat);
     public void End(Guid player) => _runs.TryRemove(player, out _);
+
+    /// <summary>What you've done over all your journeys. Kept in memory for now, like the runs: a restart forgets it.</summary>
+    public Records RecordsOf(Guid player) => _records.GetOrAdd(player, _ => new Records());
+}
+
+/// <summary>Between journeys: how far you got, what's unlocked, the last few journeys.</summary>
+public sealed class Records
+{
+    public int Journeys { get; private set; }
+    public int Wins { get; private set; }
+    public int BestBoard { get; private set; }
+    public int HeatUnlocked { get; private set; }   // the highest heat you may choose
+    public List<(string Traveller, int Heat, int Board, bool Won)> History { get; } = [];
+
+    /// <summary>Counts a journey that's over (or a board reached), once.</summary>
+    public void Note(Run run)
+    {
+        BestBoard = Math.Max(BestBoard, run.Phase == RunPhase.Won ? Run.Boards + 1 : run.BoardNumber);
+        if (run.Recorded || run.Phase is not (RunPhase.Won or RunPhase.Lost)) return;
+        run.Recorded = true;
+        Journeys++;
+        if (run.Phase == RunPhase.Won)
+        {
+            Wins++;
+            HeatUnlocked = Math.Max(HeatUnlocked, Math.Min(run.Heat + 1, Catalog.MaxHeat));
+        }
+        History.Insert(0, (run.Traveller, run.Heat, run.BoardNumber, run.Phase == RunPhase.Won));
+        if (History.Count > 8) History.RemoveAt(History.Count - 1);
+    }
+
+    public bool Unlocked(string traveller) => traveller switch
+    {
+        "herbalist" => BestBoard >= 3,
+        "firewalker" => BestBoard >= 5,
+        "trickster" => Wins >= 1,
+        _ => true,
+    };
 }
 
 /// <summary>
@@ -50,10 +89,21 @@ public static class RunApi
         // POST /api/run/abandon      → ends the run
 
         run.MapGet("/", (HttpContext http, RunStore runs, IProgressStore store) =>
-            Results.Ok(new { run = Dto(runs.Get(store.Load(http).PlayerId)) }));
+        {
+            var player = store.Load(http).PlayerId;
+            return Results.Ok(new { run = Dto(runs.Get(player)), records = RecordsOf(runs.RecordsOf(player)) });
+        });
 
-        run.MapPost("/start", (HttpContext http, RunStore runs, IProgressStore store) =>
-            Results.Ok(new { run = Dto(runs.Start(store.Load(http).PlayerId)) }));
+        run.MapPost("/start", (StartRequest? body, HttpContext http, RunStore runs, IProgressStore store) =>
+        {
+            var player = store.Load(http).PlayerId;
+            var records = runs.RecordsOf(player);
+            var traveller = body?.Traveller ?? "ronin";
+            if (Catalog.Traveller(traveller) is null || !records.Unlocked(traveller)) return Fail("That traveller isn’t unlocked yet.");
+            var heat = body?.Heat ?? 0;
+            if (heat < 0 || heat > records.HeatUnlocked) return Fail("That heat isn’t unlocked yet.");
+            return Results.Ok(new { run = Dto(runs.Start(player, traveller, heat)), records = RecordsOf(records) });
+        });
 
         run.MapPost("/abandon", (HttpContext http, RunStore runs, IProgressStore store) =>
         {
@@ -99,8 +149,14 @@ public static class RunApi
     /// <summary>Runs an action on the player's run, one request at a time.</summary>
     private static IResult With(HttpContext http, RunStore runs, IProgressStore store, Func<Run, IResult> action)
     {
-        if (runs.Get(store.Load(http).PlayerId) is not { } r) return Results.NotFound(new { error = "No journey in progress." });
-        lock (r) return action(r);
+        var player = store.Load(http).PlayerId;
+        if (runs.Get(player) is not { } r) return Results.NotFound(new { error = "No journey in progress." });
+        lock (r)
+        {
+            var answer = action(r);
+            runs.RecordsOf(player).Note(r);
+            return answer;
+        }
     }
 
     private static IResult Answer(Run r, string? error) => error is null ? Results.Ok(new { run = Dto(r) }) : Fail(error);
@@ -136,8 +192,13 @@ public static class RunApi
                     r.Merchants.Select(MerchantOf).ToArray(), r.Merchant is null ? null : MerchantOf(r.Merchant), r.LastDeal)
                 : null,
             new SummaryDto(r.BoardsWon, r.Tries, r.FirstTry),
-            KindsOn(r.BoardNumber));
+            KindsOn(r.EnemyLevel), r.Heat, Catalog.Traveller(r.Traveller)!.Name);
     }
+
+    private static RecordsDto RecordsOf(Records rec) => new(
+        rec.Journeys, rec.Wins, rec.BestBoard, rec.HeatUnlocked,
+        Catalog.Travellers.Select(t => new TravellerDto(t.Id, t.Name, t.Kanji, t.Text, rec.Unlocked(t.Id), t.Unlock)).ToArray(),
+        rec.History.Select(h => new HistoryDto(Catalog.Traveller(h.Traveller)!.Name, h.Heat, h.Board, h.Won)).ToArray());
 
     private static MerchantDto MerchantOf(string id)
     {
@@ -177,6 +238,10 @@ public static class RunApi
         .ToDictionary(s => s.Id, s => new KindDto(s.Id, s.Name, s.Kanji, s.Enemy ? Catalog.EnemyText(s.Id, board) : s.Text, s.Enemy,
             s.Enemy ? Catalog.EnemyIntent(s.Id, board) : null));
 
+    private sealed record StartRequest(string? Traveller, int? Heat);
+    private sealed record RecordsDto(int Journeys, int Wins, int BestBoard, int HeatUnlocked, TravellerDto[] Travellers, HistoryDto[] History);
+    private sealed record TravellerDto(string Id, string Name, string Kanji, string Text, bool Unlocked, string Unlock);
+    private sealed record HistoryDto(string Traveller, int Heat, int Board, bool Won);
     private sealed record SpotRequest(int? X, int? Y);
     private sealed record PlaceRequest(int Stone, int X, int Y);
     private sealed record SlotRequest(int Slot, int? Stone);
@@ -186,7 +251,7 @@ public static class RunApi
     // Phase: board, shop, won or lost.
     private sealed record RunDto(string Phase, int Board, int Boards, int Coins, int Health, int MaxHealth, int Seed,
         ItemDto[] Charms, int CharmSlots, HandDto[] Bag, BoardDto Field, ShopDto? Shop, SummaryDto Summary,
-        Dictionary<string, KindDto> Kinds);
+        Dictionary<string, KindDto> Kinds, int Heat, string Traveller);
     // InBag: the stones still to draw on this board.
     private sealed record BoardDto(int Number, int Size, int MaxHealth, int Tries, int HandSize, int Redraws, int InBag,
         PieceDto[] Pieces, HandDto[] Hand,

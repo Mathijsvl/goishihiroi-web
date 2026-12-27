@@ -59,11 +59,8 @@
         <span class="run-master" id="master" data-tip="master" hidden></span>
       </div>
 
+      <!-- the board's health above it, yours under it: each bar next to what it measures -->
       <div class="hud">
-        <div class="hud-side you" id="hudYou">
-          <div class="hud-head"><span class="hud-name">You</span><span class="hud-badges" id="youBadges"></span></div>
-          <div class="hud-bar" data-tip="you-health"><i id="youBar"></i><span id="youText"></span></div>
-        </div>
         <div class="hud-side foe" id="hudBoard">
           <div class="hud-head"><span class="hud-name">Board</span><span class="hud-badges" id="boardBadges"></span></div>
           <div class="hud-bar" data-tip="board-health"><i id="boardBar"></i><span id="boardText"></span></div>
@@ -71,6 +68,13 @@
       </div>
 
       <svg class="board run-board" id="board" role="group" aria-label="Board"></svg>
+
+      <div class="hud">
+        <div class="hud-side you" id="hudYou">
+          <div class="hud-bar" data-tip="you-health"><i id="youBar"></i><span id="youText"></span></div>
+          <div class="hud-head"><span class="hud-name">You</span><span class="hud-badges" id="youBadges"></span></div>
+        </div>
+      </div>
 
       <p class="run-note" id="note" aria-live="polite"></p>
 

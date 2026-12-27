@@ -70,7 +70,7 @@
 @keyframes glow { 50% { opacity: .55; transform: scale(.92); } }
 
 /* ---------- you and the board: health, armour, poison, burn */
-.hud { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+.hud { display: grid; gap: 14px; }
 .hud-side { display: grid; gap: 5px; }
 .hud-head { display: flex; align-items: center; gap: 6px; min-height: 20px; }
 .hud-name { font-size: 11px; letter-spacing: .1em; text-transform: uppercase; color: var(--ink-faint); }

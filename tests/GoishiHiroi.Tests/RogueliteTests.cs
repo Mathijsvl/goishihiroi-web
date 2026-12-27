@@ -496,4 +496,29 @@ public class RogueliteTests
         Assert.Contains(run.Bag, s => s.Edition == "shiny");
         Assert.NotNull(run.LastDeal);
     }
+
+    [Fact]
+    public void A_preview_tells_what_a_step_would_do_and_changes_nothing()
+    {
+        var run = RunOn(["bO"], health: 1000);
+        var before = run.Health;
+        var (steps, health, error) = run.Preview([], [new Cell(0, 0), new Cell(1, 0)]);
+        Assert.Null(error);
+        Assert.Equal(2, steps.Count);
+        Assert.Equal(before, run.Health);
+        Assert.Null(run.Board!.Path);
+
+        var real = Walk(run, (0, 0), (1, 0));
+        Assert.Equal(health, run.Health);
+        Assert.Equal(DamageToBoard(steps), DamageToBoard(real));
+    }
+
+    [Fact]
+    public void Every_new_try_makes_the_enemies_angrier()
+    {
+        var run = RunOn(["bO"], health: 1000);
+        var first = run.EnemyLevelNow;
+        Walk(run, (0, 0), (1, 0));            // survived: the board lives
+        Assert.Equal(first + 1, run.EnemyLevelNow);
+    }
 }

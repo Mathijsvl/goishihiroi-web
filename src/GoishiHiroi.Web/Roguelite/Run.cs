@@ -53,6 +53,8 @@ public sealed class Run
     public int Heat { get; }
     /// <summary>How hard the enemies are: with heat, as if further along the road.</summary>
     public int EnemyLevel => BoardNumber + Heat;
+    /// <summary>Every new try on a board makes its enemies angrier: they hit as if one board further on.</summary>
+    public int EnemyLevelNow => EnemyLevel + Math.Max(0, (Board?.Tries ?? 1) - 1);
     public bool Recorded { get; set; }   // counted in your records already
     public RunPhase Phase { get; private set; } = RunPhase.Board;
     public int BoardNumber { get; private set; } = 1;
@@ -208,6 +210,43 @@ public sealed class Run
         board.Layout.Remove(cell);
         board.Hand.Add(id);
         return null;
+    }
+
+    /// <summary>
+    /// What walking on would do, without doing it: the stones placed as given (on top of the board
+    /// as it is), then the steps, from the path being walked if there is one. Nothing is kept.
+    /// </summary>
+    public (List<StepResult> Steps, int Health, string? Error) Preview(IReadOnlyList<(int Stone, Cell Cell)> place, IReadOnlyList<Cell> cells)
+    {
+        if (Phase != RunPhase.Board || Board is not { } board) return ([], Health, "There’s no board.");
+        if (place.Count > 0 && board.Path is not null) return ([], Health, "Not while you’re walking a path.");
+        var (layout, hand, path, health) = (new Dictionary<Cell, Piece>(board.Layout), board.Hand.ToList(), board.Path, Health);
+        board.Path = path?.Clone();
+        var steps = new List<StepResult>();
+        string? error = null;
+        try
+        {
+            foreach (var (stone, cell) in place)
+                if (Place(stone, cell) is { } e) { error = e; break; }
+            if (error is null)
+                foreach (var cell in cells)
+                {
+                    var (result, e) = Fight.Step(this, cell);
+                    if (result is null) { error = e; break; }
+                    steps.Add(result);
+                    if (result.Ended is not null) break;
+                }
+            return (steps, Health, error);
+        }
+        finally
+        {
+            board.Layout.Clear();
+            foreach (var kv in layout) board.Layout[kv.Key] = kv.Value;
+            board.Hand.Clear();
+            board.Hand.AddRange(hand);
+            board.Path = path;
+            Health = health;
+        }
     }
 
     // ---------------------------------------------------------------- walking

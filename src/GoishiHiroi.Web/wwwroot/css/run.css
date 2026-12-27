@@ -497,3 +497,14 @@ body.you-burning.you-poisoned::after { box-shadow: inset 0 0 90px rgba(90, 160, 
 .teahouse .relics h3 { color: #f0c26a; }
 .teahouse .relics .offer:not(.sold) { animation: relic-glow 2.4s ease-in-out infinite alternate; }
 @keyframes relic-glow { to { filter: drop-shadow(0 0 10px rgba(240, 190, 80, .55)); } }
+
+/* while walking: what each stone you can pick next would do */
+.preview { pointer-events: none; animation: preview-in .25s var(--ease); }
+.preview rect { fill: rgba(250, 244, 232, .94); stroke: rgba(80, 50, 20, .35); stroke-width: .015; }
+.preview text { font: 700 .14px/1 var(--sans); fill: #8a2014; text-anchor: middle; dominant-baseline: middle; }
+.preview.win rect { fill: #f3c44a; }
+.preview.win text { fill: #3a2000; }
+.preview.lose rect { fill: #4a0c06; }
+.preview.lose text { fill: #ffd9cf; }
+@keyframes preview-in { from { opacity: 0; transform: translateY(.06px); } }
+.teahouse .owned .item { width: 40px; height: 46px; flex: none; font-size: 20px; border: none; }

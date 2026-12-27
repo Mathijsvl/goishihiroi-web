@@ -255,6 +255,7 @@
     layers.trail = svg('g', {}, el.board);
     layers.stones = svg('g', {}, el.board);
     layers.here = svg('g', {}, el.board);
+    layers.preview = svg('g', { class: 'previews' }, el.board);
     layers.fx = svg('g', {}, el.board);
     // the damage of the path so far, counting up like a score
     layers.tally = svg('text', { class: 'tally', x: (n - 1) / 2, y: -0.36 }, el.board);
@@ -403,6 +404,8 @@
     el.redraw.textContent = `Redraw · ${field().redraws}`;
     el.redraw.disabled = busy || field().redraws === 0 || field().hand.length === 0 || field().inBag === 0;
 
+    if (walking) previewTargets(targets); else if (layers.preview) { previewKey = ''; layers.preview.replaceChildren(); }
+
     // can one path still pick up everything? Said plainly, so nobody walks into a dead end
     const can = clearable(stones, path);
     const check = $('pathCheck');
@@ -414,6 +417,53 @@
 
     renderHud();
     renderCharms();
+  }
+
+  // ---------------------------------------------------------------- what the next stone would do
+  //
+  // While walking, every stone you can pick up next shows what it would do: the damage to the
+  // board, and what it costs you. Worked out on the server, exactly as the real step would go.
+
+  let previewKey = '';
+  let previews = new Map();
+  async function previewTargets(targets) {
+    const k = `${run.board}|${JSON.stringify(field().path?.moves ?? [])}|${[...targets].join(';')}`;
+    if (k === previewKey) return drawPreviews();
+    previewKey = k;
+    previews = new Map();
+    drawPreviews();
+    for (const t of targets) {
+      const [x, y] = t.split(',').map(Number);
+      try {
+        const r = await call('/preview', { path: [[x, y]] });
+        if (previewKey !== k) return;
+        previews.set(t, r);
+        drawPreviews();
+      } catch { /* no preview then */ }
+    }
+  }
+
+  function drawPreviews() {
+    if (!layers.preview) return;
+    layers.preview.replaceChildren();
+    if (!walking || busy) return;
+    for (const [t, r] of previews) {
+      const [x, y] = t.split(',').map(Number);
+      const parts = [];
+      if (r.ended === 'won') parts.push('beats it!');
+      else if (r.damage > 0) parts.push(`−${fmt(r.damage)}`);
+      if (r.hurt > 0) parts.push(`you −${r.hurt}`);
+      else if (r.hurt < 0) parts.push(`you +${-r.hurt}`);
+      if (!parts.length) continue;
+      const text = parts.join(' · ');
+      const w = 0.085 * text.length + 0.16;
+      const g = svg('g', { class: `preview${r.ended === 'won' ? ' win' : r.ended === 'lost' ? ' lose' : ''}` }, layers.preview);
+      const top = y - 0.78 < -0.5 ? y + 0.5 : y - 0.78;
+      const cx = Math.min(Math.max(x, w / 2 - 0.5), field().size - 0.5 - w / 2);
+      svg('rect', { x: cx - w / 2, y: top, width: w, height: 0.24, rx: 0.08 }, g);
+      const label = svg('text', { x: cx, y: top + 0.125 }, g);
+      label.textContent = text;
+    }
   }
 
   /** Whether some path can still pick up every stone: true, false, or null if it's too much to work out. */
@@ -495,7 +545,10 @@
 
   // ---------------------------------------------------------------- placing and walking
 
+  // a tap on the next stone while the last step is still playing out waits its turn, not lost
+  let queued = null;
   async function tapPoint(x, y) {
+    if (busy && walking) { queued = { x, y }; return; }
     if (busy || run.phase !== 'board') return;
     const stones = stonesNow();
     const k = key(x, y);
@@ -516,6 +569,11 @@
     if (!p) return;
     if (!reachable(stones, moves()).includes(k)) { shake(k); return say(explain(x, y)); }
     await step(x, y);
+    if (queued) {
+      const next = queued;
+      queued = null;
+      if (walking && run.phase === 'board') await tapPoint(next.x, next.y);
+    }
   }
 
   function explain(x, y) {
@@ -676,8 +734,8 @@
     walking = false;
     render();
     say(how === 'stuck'
-      ? 'Stuck: not every stone was picked up. Your wounds stay. Change your stones and try again.'
-      : 'The board survives: every stone picked up, but its health isn’t at 0. Your wounds stay. Try a stronger setup.');
+      ? 'Stuck: not every stone was picked up. Your wounds stay, and the enemies grow angrier. Change your stones and try again.'
+      : 'The board survives: its health isn’t at 0. Your wounds stay, and the enemies grow angrier. Try a stronger setup.');
   }
 
   /** A big number or word over the board: in the middle, or over a stone. */
@@ -871,7 +929,8 @@
     el.bagTitle.textContent = `Your bag · ${run.bag.length} stones`;
     el.bagList.replaceChildren();
     const byKind = new Map();
-    for (const s of run.bag) byKind.set(s.kind, [...(byKind.get(s.kind) ?? []), s]);
+    // polished stones get a line of their own
+    for (const s of run.bag) { const g = `${s.kind}|${s.edition ?? ''}`; byKind.set(g, [...(byKind.get(g) ?? []), s]); }
     // while polishing, every stone is its own line, with a button to polish it
     if (polishing !== null) {
       for (const st of run.bag) {
@@ -894,16 +953,14 @@
       $('btnContinue').textContent = run.board + 1 === run.boards ? 'On to the last board' : 'On to the next board';
       return;
     }
-    for (const [k, list] of byKind) {
+    for (const [group, list] of byKind) {
+      const k = group.split('|')[0];
       const line = document.createElement('div');
       line.className = 'bag-line';
-      const shown = list.find((x) => x.edition) ?? list[0];
-      line.appendChild(stoneIcon(k, shown.edition));
+      line.appendChild(stoneIcon(k, list[0].edition));
       const text = document.createElement('span');
       const b = document.createElement('b');
-      b.textContent = `${list.length} × ${kind(k).name}`;
-      const polished = list.filter((x) => x.edition).map((x) => x.edition);
-      if (polished.length) b.textContent += ` (${polished.join(', ')})`;
+      b.textContent = `${list.length} × ${list[0].edition ? `${list[0].edition} ` : ''}${kind(k).name}`;
       text.append(b, ` · ${kind(k).text}`);
       const out = document.createElement('button');
       out.type = 'button';
@@ -953,7 +1010,7 @@
     if (!wasShowing) window.scrollTo(0, 0);
     const f = field();
     walking = !!f.path;
-    el.where.textContent = `Board ${run.board} of ${run.boards}${f.master ? ' · Master' : ''}${run.heat ? ` · Heat ${run.heat}` : ''}${f.tries > 1 ? ` · try ${f.tries}` : ''}`;
+    el.where.textContent = `Board ${run.board} of ${run.boards}${f.master ? ' · Master' : ''}${run.heat ? ` · Heat ${run.heat}` : ''}${f.tries > 1 ? ` · try ${f.tries}, the enemies are angrier` : ''}`;
     el.master.hidden = !f.master;
     el.board.classList.toggle('master', !!f.master);
     if (f.master) {
@@ -1277,7 +1334,7 @@
       return update();
     }
     if (!moves().length) { walking = false; say(''); return update(); }
-    await act('/giveup', {}, 'Given up. Your wounds stay. Change your stones and try again.');
+    await act('/giveup', {}, 'Given up. Your wounds stay, and the enemies grow angrier. Change your stones and try again.');
   });
   el.redraw.addEventListener('click', () => { selected = null; act('/redraw', {}, 'New stones drawn.'); });
   el.clear.addEventListener('click', async () => {

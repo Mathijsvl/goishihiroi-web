@@ -132,6 +132,25 @@ public static class RunApi
             With(http, runs, store, r => Answer(r, r.TakeGift(body.Slot))));
         run.MapPost("/buy", (SlotRequest body, HttpContext http, RunStore runs, IProgressStore store) =>
             With(http, runs, store, r => Answer(r, r.Buy(body.Slot, body.Stone))));
+        // what the next steps would do, without doing them: for the preview while walking
+        run.MapPost("/preview", (PreviewRequest body, HttpContext http, RunStore runs, IProgressStore store) =>
+            With(http, runs, store, r =>
+            {
+                var place = (body.Place ?? []).Select(p => (p.Stone, new Cell(p.X, p.Y))).ToList();
+                var cells = (body.Path ?? []).Where(c => c.Length == 2).Select(c => new Cell(c[0], c[1])).ToList();
+                var (steps, health, error) = r.Preview(place, cells);
+                if (error is not null && steps.Count == 0) return Fail(error);
+                var events = steps.SelectMany(s => s.Events).ToList();
+                return Results.Ok(new
+                {
+                    damage = events.Where(e => e.Kind == "damage").Sum(e => e.Amount),
+                    hurt = r.Health - health,
+                    health,
+                    ended = steps.LastOrDefault()?.Ended,
+                    steps = steps.Count,
+                    error,
+                });
+            }));
         run.MapPost("/relic", (SlotRequest body, HttpContext http, RunStore runs, IProgressStore store) =>
             With(http, runs, store, r => Answer(r, r.TakeRelic(body.Slot))));
         run.MapPost("/visit", (SellRequest body, HttpContext http, RunStore runs, IProgressStore store) =>
@@ -195,7 +214,7 @@ public static class RunApi
                     r.Relics.Select((id, i) => new OfferDto(i, "charm", Charm(id, 0), 0, r.RelicTaken, null)).ToArray())
                 : null,
             new SummaryDto(r.BoardsWon, r.Tries, r.FirstTry),
-            KindsOn(r.EnemyLevel), r.Heat, Catalog.Traveller(r.Traveller)!.Name);
+            KindsOn(r.EnemyLevelNow), r.Heat, Catalog.Traveller(r.Traveller)!.Name);
     }
 
     private static RecordsDto RecordsOf(Records rec) => new(
@@ -242,6 +261,7 @@ public static class RunApi
             s.Enemy ? Catalog.EnemyIntent(s.Id, board) : null));
 
     private sealed record StartRequest(string? Traveller, int? Heat);
+    private sealed record PreviewRequest(PlaceRequest[]? Place, int[][]? Path);
     private sealed record RecordsDto(int Journeys, int Wins, int BestBoard, int HeatUnlocked, TravellerDto[] Travellers, HistoryDto[] History);
     private sealed record TravellerDto(string Id, string Name, string Kanji, string Text, bool Unlocked, string Unlock);
     private sealed record HistoryDto(string Traveller, int Heat, int Board, bool Won);

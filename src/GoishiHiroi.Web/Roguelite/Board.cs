@@ -55,6 +55,21 @@ public sealed class Attempt
     public int Turns { get; set; }    // turns so far, for the Momentum charm
     public int Mirror { get; set; }   // Mirrors waiting: the next stone fires 2× for each
     public bool Webbed { get; set; }  // a Spider webbed the next stone
+
+    /// <summary>A copy to try steps on, for a preview.</summary>
+    public Attempt Clone()
+    {
+        var copy = new Attempt
+        {
+            Left = new Dictionary<Cell, Piece>(Left),
+            BoardHealth = BoardHealth, BoardArmour = BoardArmour, BoardPoison = BoardPoison, BoardBurn = BoardBurn,
+            Armour = Armour, Poison = Poison, Burn = Burn, Whet = Whet, Coins = Coins, Overkill = Overkill,
+            Turns = Turns, Mirror = Mirror, Webbed = Webbed,
+        };
+        copy.Moves.AddRange(Moves);
+        copy.Picked.AddRange(Picked);
+        return copy;
+    }
 }
 
 /// <summary>One thing that happened, for the page to show: "−5" on the board, "+5 armour" on you.</summary>
@@ -110,7 +125,7 @@ public static class Fight
         var events = new List<FightEvent>();
         void Event(string kind, int amount, string? label = null) => events.Add(new(kind, amount, cell.X, cell.Y, label));
         var bloodmoon = run.Board!.Master == "bloodmoon" ? 2 : 1;
-        var power = Catalog.EnemyPower(run.EnemyLevel);
+        var power = Catalog.EnemyPower(run.EnemyLevelNow);
 
         // Damage and burn hit the armour first; poison goes straight to health. The same on both
         // sides. Health stops at 0, so healing after that starts from 0.
@@ -237,7 +252,7 @@ public static class Fight
         // Regrowth heals the board before the stone fires, so the last stone can still finish it
         if (board.Master == "regrowth" && !first && path.BoardHealth < board.MaxHealth)
         {
-            var healed = Math.Min(3, board.MaxHealth - path.BoardHealth);
+            var healed = Math.Min(2, board.MaxHealth - path.BoardHealth);
             path.BoardHealth += healed;
             Event("board-heal", healed, "Regrowth");
         }

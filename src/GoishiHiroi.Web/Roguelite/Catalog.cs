@@ -89,7 +89,7 @@ public static class Catalog
     [
         new("iron", "Iron Skin", "The board starts every path with 15 armour."),
         new("swarm", "Swarm", "Two more enemy stones."),
-        new("regrowth", "Regrowth", "The board heals 3 every time a stone is picked up, before the stone fires."),
+        new("regrowth", "Regrowth", "The board heals 2 every time a stone is picked up, before the stone fires."),
         new("bloodmoon", "Blood Moon", "Enemy stones hit twice as hard."),
         new("tide", "Rising Tide", "The board gains 3 armour every time a stone is picked up. Poison goes past it."),
     ];

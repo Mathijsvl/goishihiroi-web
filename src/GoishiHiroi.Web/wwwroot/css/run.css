@@ -158,6 +158,7 @@ body.you-burning.you-poisoned::after { box-shadow: inset 0 0 90px rgba(90, 160, 
 .pop.burn { fill: #b8500a; }
 .pop.coins { fill: #7a5208; }
 .pop.none { fill: #6d665b; font-size: .2px; font-weight: 600; }
+.pop.web { fill: #4a3a5e; font-size: .26px; }
 @keyframes pop { from { transform: translateY(.08px); opacity: 0; } 12% { opacity: 1; } 65% { opacity: 1; } to { transform: translateY(-.3px); opacity: 0; } }
 .big-pop { font: 400 1px/1 var(--serif); text-anchor: middle; dominant-baseline: middle; fill: #1d1b18; paint-order: stroke; stroke: #f7efe2; stroke-width: .14px; stroke-linejoin: round; animation: big-pop 1.1s var(--ease) forwards; pointer-events: none; }
 .big-pop.clear { fill: #b0281b; }

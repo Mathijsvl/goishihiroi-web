@@ -23,9 +23,9 @@ public sealed class Run
     public const int Boards = 8;
     public const int CharmSlots = 5;
     public const int StartCoins = 4;
-    public const int StartHealth = 40;
+    public const int StartHealth = 60;
     public const int RestCost = 3;
-    public const int RestHealth = 10;
+    public const int RestHealth = 15;
     public const int RemoveCost = 3;
     public const int HandSize = 5;
     public const int Redraws = 2;
@@ -82,8 +82,8 @@ public sealed class Run
     public static (int Size, int Enemies, int Health) Spec(int board) => board switch
     {
         1 => (6, 1, 12),
-        2 => (6, 2, 25),
-        3 => (6, 2, 45),
+        2 => (6, 2, 28),
+        3 => (6, 2, 48),
         4 => (6, 3, 70),
         5 => (6, 3, 100),
         6 => (6, 4, 140),
@@ -111,7 +111,7 @@ public sealed class Run
         for (var tries = 0; ; tries++)
             if (LevelGenerator.Walk(size, enemies + 3, _random) is { } w) { walk = w; break; }
 
-        var enemyKinds = Catalog.Enemies;
+        var enemyKinds = Catalog.EnemiesOn(BoardNumber);
         var layout = new Dictionary<Cell, Piece>();
         foreach (var c in walk.OrderBy(_ => _random.Next()).Take(enemies))
             layout[c] = new Piece(enemyKinds[_random.Next(enemyKinds.Count)]);
@@ -217,6 +217,8 @@ public sealed class Run
         if (Phase != RunPhase.Board || Board?.Path is null) return "You’re not walking a path.";
         Board.Path = null;
         Board.Tries++;
+        // a failed path always leaves you one redraw, so a bad hand can't trap you on a board
+        if (Board.RedrawsLeft == 0) Board.RedrawsLeft = 1;
         return null;
     }
 

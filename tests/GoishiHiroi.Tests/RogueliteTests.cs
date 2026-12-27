@@ -11,8 +11,8 @@ public class RogueliteTests
     {
         ['b'] = "blade", ['v'] = "venom", ['f'] = "fire", ['a'] = "armour", ['h'] = "heal",
         ['e'] = "echo", ['w'] = "whet", ['c'] = "cleanse", ['t'] = "thorn", ['$'] = "coin",
-        ['l'] = "lightning", ['x'] = "bomb",
-        ['O'] = "oni", ['S'] = "snake", ['E'] = "ember", ['G'] = "guard", ['P'] = "priest",
+        ['l'] = "lightning", ['x'] = "bomb", ['o'] = "oil", ['q'] = "wither", ['m'] = "mirror",
+        ['O'] = "oni", ['S'] = "snake", ['E'] = "ember", ['G'] = "guard", ['P'] = "priest", ['W'] = "spider", ['K'] = "kappa",
     };
 
     /// <summary>A board from rows, with the given health; your stones on it as if you'd placed them.</summary>
@@ -81,10 +81,10 @@ public class RogueliteTests
     [Fact]
     public void Enemy_stones_hit_you_and_armour_takes_it_first()
     {
-        // 1 while the Oni waits, 4 when it's picked up
+        // 1 while the Oni waits, then its hit when it's picked up
         var bare = RunOn(["bO", ".."]);
         Walk(bare, (0, 0), (1, 0));
-        Assert.Equal(Run.StartHealth - 5, bare.Health);
+        Assert.Equal(Run.StartHealth - 1 - Catalog.EnemyPower(1).Oni, bare.Health);
 
         var armoured = RunOn(["aO", ".."]);
         Walk(armoured, (0, 0), (1, 0));
@@ -102,9 +102,9 @@ public class RogueliteTests
     [Fact]
     public void Poison_goes_past_armour_damage_does_not()
     {
-        // the guard's 5 armour takes the blade's 5; the poison ticks (2, 2) go straight through
+        // the guard's armour takes most of the blade's 5; the poison ticks (2, 2) go straight through
         var run = RunOn(["Gvb"]);
-        Assert.Equal(4, DamageToBoard(Walk(run, (0, 0), (1, 0), (2, 0))));
+        Assert.Equal(5 - Catalog.EnemyPower(1).Guard + 2 + 2, DamageToBoard(Walk(run, (0, 0), (1, 0), (2, 0))));
     }
 
     [Fact]
@@ -118,10 +118,11 @@ public class RogueliteTests
     [Fact]
     public void Enemy_stones_waiting_on_the_board_hit_you_every_step()
     {
-        // two blades first: both Oni wait, 2 a step; then each Oni: 4, and the other one waits for 1
+        // two blades first: the Oni wait, 1 a step; then each Oni hits, and while one is left it waits for 1
         var run = RunOn(["bbOO"]);
+        var oni = Catalog.EnemyPower(1).Oni;
         Walk(run, (0, 0), (1, 0), (2, 0), (3, 0));
-        Assert.Equal(Run.StartHealth - 2 - 2 - (4 + 1) - 4, run.Health);
+        Assert.Equal(Run.StartHealth - 1 - 1 - (oni + 1) - oni, run.Health);
     }
 
     [Fact]
@@ -180,7 +181,7 @@ public class RogueliteTests
     {
         var run = RunOn(["Oe"]);
         Walk(run, (0, 0), (1, 0));
-        Assert.Equal(Run.StartHealth - 8, run.Health);
+        Assert.Equal(Run.StartHealth - 2 * Catalog.EnemyPower(1).Oni, run.Health);
     }
 
     [Fact]
@@ -188,7 +189,7 @@ public class RogueliteTests
     {
         var run = RunOn(["bO"], health: 50);
         Walk(run, (0, 0), (1, 0));        // survived: the board lives
-        Assert.Equal(Run.StartHealth - 5, run.Health);
+        Assert.Equal(Run.StartHealth - 1 - Catalog.EnemyPower(1).Oni, run.Health);
 
         run.Health = 3;
         var steps = Walk(run, (0, 0), (1, 0));
@@ -278,7 +279,7 @@ public class RogueliteTests
         Assert.Null(run.Continue());
         Assert.Equal(2, run.BoardNumber);
         Assert.Equal(Run.HandSize, run.Board!.Hand.Count);
-        Assert.Equal(20, run.Health); // it carries over
+        Assert.Equal(10 + Run.RestHealth, run.Health); // it carries over
     }
 
     [Fact]
@@ -295,5 +296,84 @@ public class RogueliteTests
             run.Continue();
         }
         Assert.True(run.Board!.IsMaster);
+    }
+    [Fact]
+    public void A_mirror_makes_the_next_stone_fire_twice()
+    {
+        Assert.Equal(10 + 5, DamageToBoard(Walk(RunOn(["mbb"]), (0, 0), (1, 0), (2, 0))));
+    }
+
+    [Fact]
+    public void A_spider_webs_the_next_stone()
+    {
+        Assert.Equal(0, DamageToBoard(Walk(RunOn(["Wb"]), (0, 0), (1, 0))));
+    }
+
+    [Fact]
+    public void A_kappa_washes_the_poison_off_the_board()
+    {
+        // venom ticks 2, the blade 5 and 2 more, then the Kappa takes the poison away
+        Assert.Equal(2 + 5 + 2, DamageToBoard(Walk(RunOn(["vbK"]), (0, 0), (1, 0), (2, 0))));
+    }
+
+    [Fact]
+    public void Oil_doubles_the_burn_and_wither_ticks_the_poison_three_times()
+    {
+        // fire 4, fire 8 more (12), oil doubles it to 24
+        Assert.Equal(4 + 12 + 24, DamageToBoard(Walk(RunOn(["ffo"]), (0, 0), (1, 0), (2, 0))));
+        // venom 2; wither ticks it 3 times, then it ticks as usual
+        Assert.Equal(2 + 6 + 2, DamageToBoard(Walk(RunOn(["vq"]), (0, 0), (1, 0))));
+    }
+
+    [Fact]
+    public void Thunderhead_makes_lightning_double_twice_as_fast()
+    {
+        Assert.Equal(3 + 6 + 12, DamageToBoard(Walk(RunOn(["lll"]), (0, 0), (1, 0), (2, 0))));
+        Assert.Equal(3 + 12 + 48, DamageToBoard(Walk(RunOn(["lll"], charms: "thunderhead"), (0, 0), (1, 0), (2, 0))));
+    }
+
+    [Fact]
+    public void Momentum_grows_your_damage_with_every_turn()
+    {
+        // the third blade comes after a turn: it fires twice, each 2 harder
+        Assert.Equal(5 + 5 + 7 * 2, DamageToBoard(Walk(RunOn(["bb", " b"], charms: "momentum"), (0, 0), (1, 0), (1, 1))));
+    }
+
+    [Fact]
+    public void Smoke_turns_the_burn_on_the_board_into_poison()
+    {
+        // burn 4 ticks and poisons for 1; then the blade 5, poison 1, burn 4
+        Assert.Equal(4 + 5 + 1 + 4, DamageToBoard(Walk(RunOn(["fb"], charms: "smoke"), (0, 0), (1, 0))));
+    }
+
+    [Fact]
+    public void Regrowth_heals_before_the_stone_fires_so_the_last_stone_can_win()
+    {
+        var steps = Walk(RunOn(["bb"], health: 7, master: "regrowth"), (0, 0), (1, 0));
+        Assert.Equal("won", steps[^1].Ended);
+    }
+
+    [Fact]
+    public void Rising_tide_gives_the_board_armour_every_step()
+    {
+        // the second blade: 3 of its 5 go into the armour
+        Assert.Equal(5 + 2, DamageToBoard(Walk(RunOn(["bb"], master: "tide"), (0, 0), (1, 0))));
+    }
+
+    [Fact]
+    public void A_failed_path_always_leaves_a_redraw()
+    {
+        var run = RunOn(["b"], health: 100);
+        Assert.Equal(0, run.Board!.RedrawsLeft);
+        Assert.Equal("survived", Walk(run, (0, 0))[^1].Ended);
+        Assert.Equal(1, run.Board!.RedrawsLeft);
+    }
+
+    [Fact]
+    public void Early_boards_only_bring_a_few_kinds_of_enemy()
+    {
+        Assert.Equal(["oni"], Catalog.EnemiesOn(1));
+        Assert.All(Catalog.EnemiesOn(2), e => Assert.Contains(e, Catalog.Enemies));
+        Assert.Equal(Catalog.Enemies.Count, Catalog.EnemiesOn(8).Count);
     }
 }

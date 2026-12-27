@@ -34,14 +34,18 @@ public static class Catalog
         new("lightning", "Lightning", "雷", "3 damage, doubled for every Lightning before it in the path: 3, 6, 12, 24…", Rarity.Rare, 6),
         new("bomb", "Bomb", "爆", "4 damage for every stone around it (diagonals too) when you pick it up.", Rarity.Rare, 6),
         new("thorn", "Thorn", "棘", "Damage equal to the stones picked up so far in this path.", Rarity.Rare, 6),
+        new("oil", "Oil", "油", "Doubles the burn on the board.", Rarity.Rare, 5),
+        new("wither", "Wither", "枯", "The poison on the board ticks 3 more times, right now.", Rarity.Rare, 6),
+        new("mirror", "Mirror", "鏡", "The stone picked up after it fires twice as often. Careful before an enemy.", Rarity.Rare, 6),
 
-        // the board's own stones
         // the board's own stones: their numbers grow from board to board (see EnemyText)
         new("oni", "Oni", "鬼", "Hits you when you pick it up.", Rarity.Common, 0, Enemy: true),
         new("snake", "Snake", "蛇", "Poisons you when you pick it up.", Rarity.Common, 0, Enemy: true),
         new("ember", "Ember", "炎", "Burns you when you pick it up.", Rarity.Common, 0, Enemy: true),
         new("guard", "Guard", "衛", "Gives the board armour when you pick it up.", Rarity.Common, 0, Enemy: true),
         new("priest", "Priest", "祈", "Heals the board when you pick it up.", Rarity.Common, 0, Enemy: true),
+        new("spider", "Spider", "蜘", "Webs the next stone: it doesn’t fire at all.", Rarity.Common, 0, Enemy: true),
+        new("kappa", "Kappa", "河", "Washes the board clean: takes away its poison and burn.", Rarity.Common, 0, Enemy: true),
     ];
 
     public static readonly IReadOnlyList<CharmInfo> Charms =
@@ -64,14 +68,18 @@ public static class Catalog
         new("wildfire", "Wildfire", "野", "Burn on the board never dies down.", Rarity.Legendary, 9),
         new("whirlwind", "Whirlwind", "旋", "Stones reached after a turn fire three times instead of twice.", Rarity.Rare, 7),
         new("overkill", "Overkill", "余", "Every 5 damage past 0 gives a coin when the board is beaten.", Rarity.Rare, 6),
+        new("momentum", "Momentum", "勢", "Every turn in the path gives your damage stones +2 for the rest of it.", Rarity.Rare, 7),
+        new("smoke", "Smoke", "煙", "Every time burn on the board ticks, the board is poisoned for 1 more.", Rarity.Rare, 6),
+        new("thunderhead", "Thunderhead", "雲", "Lightning doubles twice as fast: 3, 12, 48…", Rarity.Legendary, 10),
     ];
 
     public static readonly IReadOnlyList<MasterInfo> Masters =
     [
         new("iron", "Iron Skin", "The board starts every path with 15 armour."),
         new("swarm", "Swarm", "Two more enemy stones."),
-        new("regrowth", "Regrowth", "The board heals 2 every time a stone is picked up."),
+        new("regrowth", "Regrowth", "The board heals 3 every time a stone is picked up, before the stone fires."),
         new("bloodmoon", "Blood Moon", "Enemy stones hit twice as hard."),
+        new("tide", "Rising Tide", "The board gains 3 armour every time a stone is picked up. Poison goes past it."),
     ];
 
     /// <summary>The bag every run starts with, like a starting deck: plain Blades and Armour, and one Venom.</summary>
@@ -80,7 +88,7 @@ public static class Catalog
 
     /// <summary>How hard the enemy stones hit on a board: they get stronger as the journey goes on.</summary>
     public static (int Oni, int Snake, int Ember, int Guard, int Priest) EnemyPower(int board) =>
-        (3 + board, 1 + board / 3, 2 + board / 2, 4 + board, 4 + board);
+        (2 + board, 1 + board / 4, 1 + board / 2, 3 + board, 3 + 2 * board);
 
     /// <summary>What an enemy stone does on this board, with its numbers.</summary>
     public static string EnemyText(string kind, int board)
@@ -93,8 +101,10 @@ public static class Catalog
             "ember" => $"Burns you for {p.Ember}, and {p.Ember} more for every Ember right before it. Burn hurts every time a stone is picked up, and dies down by 1 after other stones.",
             "guard" => $"+{p.Guard} armour for the board: it takes your damage and burn before the board’s health does (not poison).",
             "priest" => $"Heals the board for {p.Priest}, from 0 if it’s already down.",
+            "spider" => "Webs the stone picked up after it: that stone doesn’t fire at all.",
+            "kappa" => "Takes away all poison and burn on the board.",
             _ => Stone(kind)?.Text ?? "",
-        } + " While it waits on the board, it hits you for 1 every time a stone is picked up.";
+        } + " While enemies wait on the board, you lose 1 health every time a stone is picked up.";
     }
 
     public static StoneInfo? Stone(string id) => Stones.FirstOrDefault(s => s.Id == id);
@@ -104,4 +114,13 @@ public static class Catalog
     /// <summary>What the shop and the free gifts can offer: your kinds of stone.</summary>
     public static IReadOnlyList<StoneInfo> ForSale => Stones.Where(s => !s.Enemy).ToList();
     public static IReadOnlyList<string> Enemies => Stones.Where(s => s.Enemy).Select(s => s.Id).ToList();
+
+    /// <summary>The kinds of enemy a board can have: a few at first, more as the journey goes on.</summary>
+    public static IReadOnlyList<string> EnemiesOn(int board) => board switch
+    {
+        1 => ["oni"],
+        2 => ["oni", "guard", "snake"],
+        <= 4 => ["oni", "guard", "snake", "priest", "ember", "spider"],
+        _ => Enemies,
+    };
 }

@@ -51,12 +51,16 @@ public sealed class Attempt
     public int Whet { get; set; }     // extra damage for Blades from Whetstones
     public int Coins { get; set; }    // paid out only if the board is beaten
     public int Overkill { get; set; } // damage past 0, for the Overkill charm
+    public int Turns { get; set; }    // turns so far, for the Momentum charm
+    public int Mirror { get; set; }   // Mirrors waiting: the next stone fires 2× for each
+    public bool Webbed { get; set; }  // a Spider webbed the next stone
 }
 
 /// <summary>One thing that happened, for the page to show: "−5" on the board, "+5 armour" on you.</summary>
 /// <param name="Kind">
 /// damage, board-armour, board-heal, board-poison, board-burn (on the board);
-/// hurt, armour, heal, poison, burn, cleanse (on you); coins; none (nothing happened, and why).
+/// board-cleanse (a Kappa); hurt, armour, heal, poison, burn, cleanse (on you); coins;
+/// turn, mirror (a stone fires more), web (it doesn't fire); none (nothing happened, and why).
 /// </param>
 /// <param name="Label">Why, when it isn't just the stone: "Poison", "Burn", "Echo", a charm.</param>
 public sealed record FightEvent(string Kind, int Amount, int X, int Y, string? Label = null);
@@ -141,6 +145,16 @@ public static class Fight
             return count;
         }
 
+        // poison on the board hurts it; with Plague it doubles every time
+        void TickPoison(string label)
+        {
+            Damage(path.BoardPoison, label, poison: true);
+            if (has("plague")) path.BoardPoison = Math.Min(path.BoardPoison * 2, 100_000);
+        }
+
+        // Momentum: your damage stones hit harder after every turn
+        var bonus = has("momentum") ? 2 * path.Turns : 0;
+
         // fires the stone at index i of the path (an Echo fires the one before it)
         var fires = 0;
         void Fire(int i, string? label)
@@ -149,13 +163,22 @@ public static class Fight
             var p = path.Picked[i];
             switch (p.Kind)
             {
-                case "blade": Damage(5 + (has("sharp") ? 2 : 0) + path.Whet, label); break;
+                case "blade": Damage(5 + (has("sharp") ? 2 : 0) + path.Whet + bonus, label); break;
                 case "lightning":
-                    var before = path.Picked.Take(i).Count(q => q.Kind == "lightning");
-                    Damage(3 << Math.Min(before, 16), label);
+                    var before = path.Picked.Take(i).Count(q => q.Kind == "lightning") * (has("thunderhead") ? 2 : 1);
+                    Damage((3 << Math.Min(before, 20)) + bonus, label);
                     break;
-                case "bomb": Damage(4 * Around(path.Left, path.Moves[i]), label); break;
-                case "thorn": Damage(path.Picked.Count, label); break;
+                case "bomb": Damage(4 * Around(path.Left, path.Moves[i]) + bonus, label); break;
+                case "thorn": Damage(path.Picked.Count + bonus, label); break;
+                case "oil":
+                    Event("board-burn", path.BoardBurn, label ?? "Oil");
+                    path.BoardBurn = Math.Min(path.BoardBurn * 2, 100_000);
+                    break;
+                case "wither":
+                    if (path.BoardPoison == 0) { Event("none", 0, "No poison to wither"); break; }
+                    for (var r = 0; r < 3; r++) TickPoison("Wither");
+                    break;
+                case "mirror": path.Mirror++; Event("none", 0, "Next stone: 2×"); break;
                 case "venom":
                     var venom = 2 + (has("sac") ? 1 : 0);
                     path.BoardPoison += venom;
@@ -187,6 +210,8 @@ public static class Fight
                     Event("burn", ember, label);
                     break;
                 case "guard": path.BoardArmour += power.Guard; Event("board-armour", power.Guard, label); break;
+                case "spider": path.Webbed = true; Event("none", 0, "Webs the next stone"); break;
+                case "kappa": path.BoardPoison = 0; path.BoardBurn = 0; Event("board-cleanse", 0, label); break;
                 case "priest":
                     var healed = Math.Min(power.Priest, board.MaxHealth - path.BoardHealth);
                     path.BoardHealth += healed;
@@ -203,7 +228,16 @@ public static class Fight
             Event("heal", healed, label);
         }
 
+        // Regrowth heals the board before the stone fires, so the last stone can still finish it
+        if (board.Master == "regrowth" && !first && path.BoardHealth < board.MaxHealth)
+        {
+            var healed = Math.Min(3, board.MaxHealth - path.BoardHealth);
+            path.BoardHealth += healed;
+            Event("board-heal", healed, "Regrowth");
+        }
+
         // A stone reached after a turn fires twice (three times with Whirlwind), yours or the enemy's.
+        // A Mirror before it doubles that; a Spider's web stops it.
         var index = path.Picked.Count - 1;
         var times = 1;
         if (path.Moves.Count >= 3)
@@ -211,31 +245,46 @@ public static class Fight
             var (a, b, c) = (path.Moves[^3], path.Moves[^2], path.Moves[^1]);
             if ((Math.Sign(b.X - a.X), Math.Sign(b.Y - a.Y)) != (Math.Sign(c.X - b.X), Math.Sign(c.Y - b.Y)))
             {
+                path.Turns++;
+                if (has("momentum")) bonus = 2 * path.Turns;
                 times = has("whirlwind") ? 3 : 2;
                 Event("turn", times, $"Turn: fires {times}×");
             }
         }
-        for (var t = 0; t < times; t++) Fire(index, t == 0 ? null : "Turn");
-        if (first && has("first")) Fire(index, "First Strike");
+        var (mirrors, webbed) = (path.Mirror, path.Webbed);
+        (path.Mirror, path.Webbed) = (0, false);
+        if (webbed)
+        {
+            times = 0;
+            Event("web", 0, "Webbed: doesn’t fire");
+        }
+        else if (mirrors > 0)
+        {
+            times <<= Math.Min(mirrors, 6);
+            Event("mirror", times, $"Mirror: fires {times}×");
+        }
+        for (var t = 0; t < times; t++) Fire(index, t == 0 ? null : "Again");
+        if (!webbed && first && has("first")) Fire(index, "First Strike");
         var cleared = path.Left.Count == 0;
-        if (cleared && has("last")) Fire(index, "Last Word");
+        if (!webbed && cleared && has("last")) Fire(index, "Last Word");
+
+        if (board.Master == "tide")
+        {
+            path.BoardArmour += 3;
+            Event("board-armour", 3, "Rising Tide");
+        }
 
         // ---- then poison and burn tick, on both sides
-        if (path.BoardPoison > 0)
-        {
-            Damage(path.BoardPoison, "Poison", poison: true);
-            if (has("plague")) path.BoardPoison = Math.Min(path.BoardPoison * 2, 100_000);
-        }
+        if (path.BoardPoison > 0) TickPoison("Poison");
         if (path.BoardBurn > 0)
         {
             Damage(path.BoardBurn, "Burn");
+            if (has("smoke"))
+            {
+                path.BoardPoison++;
+                Event("board-poison", 1, "Smoke");
+            }
             if (piece.Kind != "fire" && !has("wildfire")) path.BoardBurn--;
-        }
-        if (board.Master == "regrowth" && path.BoardHealth < board.MaxHealth)
-        {
-            var healed = Math.Min(2, board.MaxHealth - path.BoardHealth);
-            path.BoardHealth += healed;
-            Event("board-heal", healed, "Regrowth");
         }
         if (path.Poison > 0) HurtYou(path.Poison, "Poison", poison: true);
         if (path.Burn > 0)
@@ -244,10 +293,10 @@ public static class Fight
             if (piece.Kind != "ember") path.Burn--;
         }
 
-        // ---- enemy stones still on the board don't wait: each hits you every time a stone is picked up
+        // ---- while enemy stones are still on the board, they hit you for 1 every time a stone is picked up
         var waiting = path.Left.Values.Count(p => p.Enemy);
         if (waiting > 0 && run.Health > 0)
-            HurtYou(waiting * bloodmoon, waiting == 1 ? "An enemy waiting" : $"{waiting} enemies waiting");
+            HurtYou(bloodmoon, waiting == 1 ? "An enemy waiting" : $"{waiting} enemies waiting");
 
         // ---- how it ends
         string? ended = null;

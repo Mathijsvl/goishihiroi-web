@@ -104,6 +104,11 @@
     ember: ['#ffb36b', '#a3260f', '#2a0702'],
     guard: ['#8f9399', '#3b4048', '#111317'],
     priest: ['#c9c3e8', '#4d4677', '#16132b'],
+    oil: ['#e0c27a', '#5a4116', '#140d03'],
+    wither: ['#e3d3a3', '#8a7442', '#3a2c12'],
+    mirror: ['#ffffff', '#b9c6d8', '#4a5870'],
+    spider: ['#9a8aa8', '#2e2438', '#0a070e'],
+    kappa: ['#a8e6cf', '#2a8a72', '#08302a'],
   };
   /** What a stone does, in a word or two, under it in your hand. */
   const SHORT = {
@@ -119,9 +124,12 @@
     thorn: () => 'damage per stone',
     lightning: () => '3, doubling',
     bomb: () => '4 per neighbour',
+    oil: () => 'burn ×2',
+    wither: () => 'poison ticks 3×',
+    mirror: () => 'next fires 2×',
   };
 
-  const INK = { lightning: '#3a2700', blade: '#2b3038', cleanse: '#1e5866', heal: '#103d2a', fire: '#3b0a00', coin: '#3b2208', whet: '#f3ead8' };
+  const INK = { lightning: '#3a2700', blade: '#2b3038', cleanse: '#1e5866', heal: '#103d2a', fire: '#3b0a00', coin: '#3b2208', whet: '#f3ead8', mirror: '#24324a', wither: '#2a1f0a' };
 
   function addGradients() {
     const holder = svg('svg', { width: 0, height: 0, 'aria-hidden': 'true', class: 'run-defs' });
@@ -176,6 +184,25 @@
       svg('path', { d: `M${x + 0.22},${y - 0.3} q${0.12},${-0.12} ${0.2},${-0.04}`, fill: 'none', stroke: '#8a6a3a', 'stroke-width': 0.04 }, g);
       svg('circle', { class: 'spark', cx: x + 0.43, cy: y - 0.34, r: 0.06, fill: '#ffb020' }, g);
     }
+    if (k === 'oil') {
+      // a drop of oil, with a gleam on it
+      svg('path', { d: `M${x},${y - 0.3} C${x + 0.05},${y - 0.18} ${x + 0.2},${y - 0.02} ${x + 0.2},${y + 0.1} A0.2,0.2 0 0 1 ${x - 0.2},${y + 0.1} C${x - 0.2},${y - 0.02} ${x - 0.05},${y - 0.18} ${x},${y - 0.3}Z`, fill: 'rgba(255,190,80,.28)' }, g);
+      svg('ellipse', { cx: x - 0.16, cy: y - 0.18, rx: 0.07, ry: 0.04, fill: 'rgba(255,255,255,.55)', transform: `rotate(-35 ${x - 0.16} ${y - 0.18})` }, g);
+    }
+    if (k === 'wither') for (const d of [`M${x - 0.3},${y - 0.1} l0.14,0.06 l0.05,0.14 l0.12,0.03`, `M${x + 0.28},${y - 0.2} l-0.12,0.1 l0.02,0.13`, `M${x + 0.05},${y + 0.36} l0.02,-0.12 l0.12,-0.06`])
+      svg('path', { d, fill: 'none', stroke: 'rgba(40,25,5,.6)', 'stroke-width': 0.025, 'stroke-linejoin': 'round' }, g);
+    if (k === 'mirror') for (const [o, w] of [[-0.12, 0.08], [0.06, 0.035]])
+      svg('line', { x1: x - 0.3 + o, y1: y + 0.25 + o, x2: x + 0.25 + o, y2: y - 0.3 + o, stroke: 'rgba(255,255,255,.75)', 'stroke-width': w, 'stroke-linecap': 'round', 'clip-path': 'url(#stone-clip)' }, g);
+    if (k === 'spider') {
+      // a web: spokes and two rings
+      for (let a = 0; a < 6; a++) {
+        const t = (a / 6) * Math.PI * 2 + 0.3;
+        svg('line', { x1: x, y1: y, x2: x + Math.cos(t) * r * 0.95, y2: y + Math.sin(t) * r * 0.95, stroke: 'rgba(235,225,255,.35)', 'stroke-width': 0.012 }, g);
+      }
+      for (const rr of [0.17, 0.31]) svg('circle', { cx: x, cy: y, r: rr, fill: 'none', stroke: 'rgba(235,225,255,.3)', 'stroke-width': 0.012, 'stroke-dasharray': '0.05 0.02' }, g);
+    }
+    if (k === 'kappa') for (const rr of [0.14, 0.26])
+      svg('path', { d: `M${x - rr},${y + 0.14} a${rr},${rr * 0.45} 0 0 0 ${rr * 2},0`, fill: 'none', stroke: 'rgba(220,255,245,.45)', 'stroke-width': 0.025 }, g);
     if (k === 'heal' || k === 'cleanse') svg('circle', { cx: x - 0.12, cy: y - 0.14, r: 0.1, fill: 'rgba(255,255,255,.5)' }, g);
     if (enemy) svg('circle', { cx: x, cy: y, r: r + 0.025, fill: 'none', stroke: '#d4402f', 'stroke-width': 0.05 }, g);
     else svg('circle', { class: 'ally-ring', cx: x, cy: y, r: r + 0.03, fill: 'none', stroke: '#f4dc8c', 'stroke-width': 0.045 }, g);
@@ -444,7 +471,8 @@
         case 'poison': s.poison += e.amount; break;
         case 'burn': s.burn += e.amount; break;
         case 'cleanse': s.poison = 0; s.burn = 0; break;
-        case 'turn': bigPop(`×${e.amount}`, true, e); break;
+        case 'board-cleanse': s.boardPoison = 0; s.boardBurn = 0; break;
+        case 'turn': case 'mirror': bigPop(`×${e.amount}`, true, e); break;
       }
       if (e.label && !e.label.includes('blocked')) fireCharm(e.label);
       const ticked = e.label?.startsWith('Poison') ? 'poison' : e.label?.startsWith('Burn') ? 'burn' : null;
@@ -477,6 +505,8 @@
     poison: (e) => [`+${e.amount} poison on you`, 'poison'],
     burn: (e) => [`+${e.amount} burn on you`, 'burn'],
     cleanse: () => ['cleansed', 'you-good'],
+    'board-cleanse': () => ['washed clean', 'foe-good'],
+    web: () => ['webbed!', 'web'],
     turn: () => ['', 'none'],
     coins: (e) => [`+${e.amount} 文`, 'coins'],
     none: (e) => [e.label ?? '', 'none'],
@@ -485,7 +515,7 @@
   // a few spots around the stone, so several things from one step don't pile up
   let popTurn = 0;
   function pop(e) {
-    if (e.kind === 'turn') return; // shown big instead
+    if (e.kind === 'turn' || e.kind === 'mirror') return; // shown big instead
     const [text, cls] = (POP[e.kind] ?? POP.none)(e);
     const offsets = [[0, -0.42], [0, 0.56], [0.1, -0.7], [-0.1, 0.84]];
     const [dx, dy] = offsets[popTurn++ % offsets.length];

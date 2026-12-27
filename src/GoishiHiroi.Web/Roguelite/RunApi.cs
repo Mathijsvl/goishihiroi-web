@@ -132,6 +132,8 @@ public static class RunApi
             With(http, runs, store, r => Answer(r, r.TakeGift(body.Slot))));
         run.MapPost("/buy", (SlotRequest body, HttpContext http, RunStore runs, IProgressStore store) =>
             With(http, runs, store, r => Answer(r, r.Buy(body.Slot, body.Stone))));
+        run.MapPost("/relic", (SlotRequest body, HttpContext http, RunStore runs, IProgressStore store) =>
+            With(http, runs, store, r => Answer(r, r.TakeRelic(body.Slot))));
         run.MapPost("/visit", (SellRequest body, HttpContext http, RunStore runs, IProgressStore store) =>
             With(http, runs, store, r => Answer(r, r.Visit(body.Id ?? ""))));
         run.MapPost("/sell", (SellRequest body, HttpContext http, RunStore runs, IProgressStore store) =>
@@ -189,7 +191,8 @@ public static class RunApi
                     r.Gifts.Select((id, i) => new OfferDto(i, "stone", Stone(id), 0, r.GiftTaken, r.GiftEditions.ElementAtOrDefault(i))).ToArray(),
                     r.Shop.Select((o, i) => new OfferDto(i, o.Kind, Item(o), o.Price, o.Sold, null)).ToArray(),
                     r.RerollCost, Run.RestCost, Run.RestHealth, Run.RemoveCost, Run.SmallestBag, r.RemovedThisVisit, r.LastReward,
-                    r.Merchants.Select(MerchantOf).ToArray(), r.Merchant is null ? null : MerchantOf(r.Merchant), r.LastDeal)
+                    r.Merchants.Select(MerchantOf).ToArray(), r.Merchant is null ? null : MerchantOf(r.Merchant), r.LastDeal,
+                    r.Relics.Select((id, i) => new OfferDto(i, "charm", Charm(id, 0), 0, r.RelicTaken, null)).ToArray())
                 : null,
             new SummaryDto(r.BoardsWon, r.Tries, r.FirstTry),
             KindsOn(r.EnemyLevel), r.Heat, Catalog.Traveller(r.Traveller)!.Name);
@@ -269,7 +272,7 @@ public static class RunApi
     private sealed record ItemDto(string Id, string Name, string Kanji, string Text, string Tag, int Price);
     private sealed record ShopDto(OfferDto[] Gifts, OfferDto[] Offers, int RerollCost, int RestCost, int RestHealth,
         int RemoveCost, int SmallestBag, bool Removed, string? Reward,
-        MerchantDto[] Merchants, MerchantDto? Merchant, string? Deal);
+        MerchantDto[] Merchants, MerchantDto? Merchant, string? Deal, OfferDto[] Relics);
     // Kind: stone, charm, polish (pick a stone of yours) or deal (the fortune teller's).
     private sealed record OfferDto(int Slot, string Kind, ItemDto Item, int Price, bool Sold, string? Edition);
     private sealed record SummaryDto(int BoardsWon, int Tries, int FirstTry);

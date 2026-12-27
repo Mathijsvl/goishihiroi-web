@@ -465,4 +465,35 @@ public class RogueliteTests
         records.Note(run);                   // counted once
         Assert.Equal(1, records.Journeys);
     }
+
+    [Fact]
+    public void A_master_leaves_a_charm_to_choose_free()
+    {
+        var run = RunOn(["b"], health: 1, master: "iron");
+        run.Board!.Path = null;
+        var board = new Board { Number = 4, Size = 6, MaxHealth = 1, Master = "swarm", Layout = new() { [new Cell(0, 0)] = new Piece("blade", run.Bag[0].Id) } };
+        run.UseBoard(board);
+        run.Step(new Cell(0, 0));
+        Assert.Equal(3, run.Relics.Count);
+        Assert.Null(run.TakeRelic(1));
+        Assert.Contains(run.Relics[1], run.Charms);
+        Assert.NotNull(run.TakeRelic(0)); // just one
+    }
+
+    [Fact]
+    public void The_shrine_and_the_wanderer_offer_trades()
+    {
+        var run = RunOn(["b"], health: 1);
+        Walk(run, (0, 0));
+        run.Merchants.Clear();
+        run.Merchants.Add("shrine");
+        run.Visit("shrine");
+        run.Coins = 10;
+        var most = run.MaxHealth;
+        Assert.Null(run.Buy(run.Shop.FindIndex(o => o.Id == "offering")));
+        Assert.Equal(most + 8, run.MaxHealth);
+        Assert.Null(run.Buy(run.Shop.FindIndex(o => o.Id == "pray")));
+        Assert.Contains(run.Bag, s => s.Edition == "shiny");
+        Assert.NotNull(run.LastDeal);
+    }
 }

@@ -403,8 +403,40 @@
     el.redraw.textContent = `Redraw · ${field().redraws}`;
     el.redraw.disabled = busy || field().redraws === 0 || field().hand.length === 0 || field().inBag === 0;
 
+    // can one path still pick up everything? Said plainly, so nobody walks into a dead end
+    const can = clearable(stones, path);
+    const check = $('pathCheck');
+    check.className = `path-check ${can === false ? 'bad' : can ? 'good' : ''}`;
+    check.textContent = can === null ? ''
+      : walking
+        ? (path.length && stones.size ? (can ? 'A way through everything is still open.' : 'No way left to pick up every stone from here.') : '')
+        : (can ? 'One path can pick up every stone.' : 'No path can pick up every stone yet. Move or add stones.');
+
     renderHud();
     renderCharms();
+  }
+
+  /** Whether some path can still pick up every stone: true, false, or null if it's too much to work out. */
+  function clearable(stones, path) {
+    let budget = 200000;
+    const left = new Map(stones);
+    const trail = path.slice();
+    function go() {
+      if (left.size === 0) return true;
+      if (--budget < 0) return null;
+      for (const k of reachable(left, trail)) {
+        const p = left.get(k);
+        const [x, y] = k.split(',').map(Number);
+        left.delete(k);
+        trail.push({ x, y });
+        const r = go();
+        trail.pop();
+        left.set(k, p);
+        if (r !== false) return r;
+      }
+      return false;
+    }
+    return left.size ? go() : null;
   }
 
   // ---------------------------------------------------------------- health, armour, poison, burn
@@ -745,6 +777,12 @@
       () => shopAct('/gift', { slot: o.slot }))));
     el.gifts.classList.toggle('done', !!shop.gifts[0]?.sold);
 
+    $('relicBox').hidden = !shop.relics.length;
+    $('relics').replaceChildren(...shop.relics.map((o) => offerCard(o,
+      { text: o.sold ? 'Taken' : run.charms.length >= run.charmSlots ? 'Charm slots full' : 'Take it', disabled: o.sold || run.charms.length >= run.charmSlots },
+      () => { sound.chime(); shopAct('/relic', { slot: o.slot }); })));
+    $('relics').classList.toggle('done', !!shop.relics[0]?.sold);
+
     // the merchants on offer, or the one you chose, with their wares on the counter
     drawNoren();
     const m = shop.merchant;
@@ -796,7 +834,7 @@
           sound.coins();
           shopAct('/buy', { slot: o.slot });
         })));
-      const canReroll = !['polisher', 'fortune'].includes(m.id);
+      const canReroll = !['polisher', 'fortune', 'shrine', 'wanderer'].includes(m.id);
       el.reroll.hidden = !canReroll;
       el.reroll.textContent = `Reroll · ${shop.rerollCost} 文`;
       el.reroll.disabled = run.coins < shop.rerollCost;

@@ -83,6 +83,8 @@
         <div class="hand-stones" id="hand" aria-label="Your hand"></div>
       </div>
 
+      <p class="path-check" id="pathCheck" aria-live="polite"></p>
+
       <div class="run-actions">
         <button type="button" class="btn" id="btnClear" data-tip="clear">Clear my stones</button>
         <button type="button" class="btn" id="btnRedraw" data-tip="redraw">Redraw</button>
@@ -111,6 +113,11 @@
         </svg>
         <span id="restText"></span>
         <button type="button" class="btn" id="btnRest">Rest</button>
+      </div>
+
+      <div class="relics" id="relicBox" hidden>
+        <h3>The master left a charm behind. Take one, free</h3>
+        <div class="shop-offers" id="relics"></div>
       </div>
 
       <h3>A stone for your bag, free</h3>

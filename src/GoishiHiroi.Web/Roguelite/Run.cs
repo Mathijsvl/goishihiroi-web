@@ -68,6 +68,8 @@ public sealed class Run
     // the teahouse
     public List<string> Gifts { get; } = [];
     public List<string?> GiftEditions { get; } = [];
+    public List<string> Relics { get; } = [];      // after a master: three charms to choose one from, free
+    public bool RelicTaken { get; private set; }
     public List<string> Merchants { get; } = [];   // the ones you can visit this stop
     public string? Merchant { get; private set; }   // the one you chose
     public string? LastDeal { get; private set; }   // what the fortune teller's gamble gave
@@ -98,9 +100,9 @@ public sealed class Run
         2 => (6, 2, 28),
         3 => (6, 2, 48),
         4 => (6, 3, 70),
-        5 => (6, 3, 100),
-        6 => (6, 4, 140),
-        7 => (6, 4, 190),
+        5 => (6, 3, 115),
+        6 => (6, 4, 155),
+        7 => (6, 4, 200),
         _ => (6, 5, 240),
     };
 
@@ -275,6 +277,12 @@ public sealed class Run
         Shop.Clear();
         Merchant = null;
         LastDeal = null;
+        // a master leaves a charm behind: three rare ones to choose from
+        Relics.Clear();
+        RelicTaken = false;
+        if (board.IsMaster)
+            Relics.AddRange(Catalog.Charms.Where(c => c.Rarity == Rarity.Rare && !Charms.Contains(c.Id))
+                .OrderBy(_ => _random.Next()).Take(3).Select(c => c.Id));
         // two merchants to choose from (three later), only the simpler ones at first
         Merchants.Clear();
         Merchants.AddRange(Catalog.Merchants.Where(m => m.From <= BoardNumber).OrderBy(_ => _random.Next())
@@ -302,8 +310,8 @@ public sealed class Run
             case "polisher":
                 foreach (var e in Catalog.Editions) Shop.Add(new ShopOffer("polish", e.Id, e.Price));
                 return;
-            case "fortune":
-                foreach (var d in Catalog.Deals) Shop.Add(new ShopOffer("deal", d.Id, d.Price));
+            case var m when Catalog.DealsOnly(m):
+                foreach (var d in Catalog.Deals.Where(d => d.Merchant == m)) Shop.Add(new ShopOffer("deal", d.Id, d.Price));
                 return;
         }
         var wares = Catalog.Merchant(Merchant)!.Wares.Where(id => !Charms.Contains(id)).ToList();
@@ -337,6 +345,18 @@ public sealed class Run
         foreach (var x in from)
             if ((roll -= Weight(rarity(x))) < 0) return x;
         return from[^1];
+    }
+
+    public string? TakeRelic(int slot)
+    {
+        if (Phase != RunPhase.Shop) return "The teahouse is closed.";
+        if (RelicTaken) return "You already took one.";
+        if (slot < 0 || slot >= Relics.Count) return "That isn’t on offer.";
+        if (Charms.Count >= CharmSlots) return "Your charm slots are full. Sell one first.";
+        Charms.Add(Relics[slot]);
+        if (Relics[slot] == "heart") { MaxHealth += 15; Health += 15; }
+        RelicTaken = true;
+        return null;
     }
 
     public string? TakeGift(int slot)
@@ -382,7 +402,41 @@ public sealed class Run
 
     private string? Deal(ShopOffer offer)
     {
-        if (offer.Id == "blood")
+        if (offer.Id == "pray")
+        {
+            if (Health <= 6) return "You don’t have the health to spare.";
+            var plain = Bag.Where(s => s.Edition is null).ToList();
+            if (plain.Count == 0) return "All your stones shine already.";
+            Health -= 6;
+            var blessed = plain[_random.Next(plain.Count)];
+            blessed.Edition = "shiny";
+            LastDeal = $"Your {Catalog.Stone(blessed.Kind)!.Name} shines now.";
+        }
+        else if (offer.Id == "offering")
+        {
+            Coins -= offer.Price;
+            MaxHealth += 8;
+            Health = Math.Min(MaxHealth, Health + 8);
+            LastDeal = "You feel stronger: +8 most health.";
+        }
+        else if (offer.Id == "swap")
+        {
+            var commons = Bag.Where(s => Catalog.Stone(s.Kind)!.Rarity == Rarity.Common).ToList();
+            if (commons.Count == 0) return "You have no common stone to give.";
+            var given = commons[_random.Next(commons.Count)];
+            Bag.Remove(given);
+            var rares = Catalog.ForSale.Where(s => s.Rarity != Rarity.Common).ToList();
+            var got = rares[_random.Next(rares.Count)];
+            AddStone(got.Id);
+            LastDeal = $"You gave a {Catalog.Stone(given.Kind)!.Name} and got a {got.Name}.";
+        }
+        else if (offer.Id == "dice")
+        {
+            Coins -= offer.Price;
+            if (_random.Next(2) == 0) { Coins += 12; LastDeal = "The dice like you: +12 文."; }
+            else LastDeal = "The dice say no. The 5 文 are gone.";
+        }
+        else if (offer.Id == "blood")
         {
             if (Health <= 10) return "You don’t have the health to spare.";
             Health -= 10;
@@ -446,7 +500,7 @@ public sealed class Run
     public string? Reroll()
     {
         if (Phase != RunPhase.Shop) return "The teahouse is closed.";
-        if (Merchant is null or "polisher" or "fortune") return "Nothing to reroll here.";
+        if (Merchant is null or "polisher" || Catalog.DealsOnly(Merchant)) return "Nothing to reroll here.";
         if (Coins < RerollCost) return "Not enough coins.";
         Coins -= RerollCost;
         RerollCost++;

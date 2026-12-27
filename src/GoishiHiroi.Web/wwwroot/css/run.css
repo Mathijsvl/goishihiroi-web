@@ -485,3 +485,15 @@ body.you-burning.you-poisoned::after { box-shadow: inset 0 0 90px rgba(90, 160, 
 .history-list { margin: 0; padding-left: 1.3em; text-align: left; font-size: 13px; color: var(--ink-soft); line-height: 1.7; }
 .history-list .won { color: #d8a23a; }
 .run-start .btn-primary { margin-top: 18px; }
+
+/* whether one path can still pick up every stone */
+.path-check { min-height: 1.3em; margin: -6px 0 0; text-align: center; font-size: 13px; font-weight: 600; }
+.path-check.good { color: #5fae7f; }
+.path-check.good::before { content: "✓ "; }
+.path-check.bad { color: #e0664f; }
+.path-check.bad::before { content: "✕ "; }
+.m-shrine { --m1: #d8402a; --m2: #3a1410; }
+.m-wanderer { --m1: #a89a6a; --m2: #2c2a1c; }
+.teahouse .relics h3 { color: #f0c26a; }
+.teahouse .relics .offer:not(.sold) { animation: relic-glow 2.4s ease-in-out infinite alternate; }
+@keyframes relic-glow { to { filter: drop-shadow(0 0 10px rgba(240, 190, 80, .55)); } }

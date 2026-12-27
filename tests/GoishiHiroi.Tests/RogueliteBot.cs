@@ -281,10 +281,12 @@ public class RogueliteBot
     {
         var gift = run.Gifts.Select((g, i) => (g, i)).MaxBy(x => Taste("stone", x.g) + random.NextDouble());
         run.TakeGift(gift.i);
+        if (run.Relics.Count > 0)
+            run.TakeRelic(run.Relics.Select((r, i) => (r, i)).MaxBy(x => Taste("charm", x.r)).i);
         if (run.Health < run.MaxHealth * 0.7) run.Rest();
         if (run.Health < run.MaxHealth * 0.35) run.Rest();
         var merchant = run.Health < run.MaxHealth * 0.5 && run.Merchants.Contains("armour") ? "armour"
-            : run.Merchants.OrderByDescending(m => m == "polisher" && run.Coins >= 6 ? 10 : m == "fortune" ? -1 : random.Next(5)).First();
+            : run.Merchants.OrderByDescending(m => m == "polisher" && run.Coins >= 6 ? 10 : Catalog.DealsOnly(m) ? -1 : random.Next(5)).First();
         run.Visit(merchant);
         if (merchant == "polisher")
         {

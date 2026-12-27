@@ -103,6 +103,8 @@ public static class Catalog
         new("tricks", "The Trickster", "奇", "Stones that fire again, and a bigger hand.", ["echo", "mirror", "coin", "first", "last", "whirlwind", "shadow", "pockets", "sleeves", "restless"], 2),
         new("polisher", "The Stone Polisher", "磨", "Makes one of your stones shine.", [], 2),
         new("fortune", "The Fortune Teller", "占", "A gamble, or a price in blood.", [], 3),
+        new("shrine", "The Shrine", "社", "Pray, or leave an offering.", [], 2),
+        new("wanderer", "The Wanderer", "旅", "A stranger with a trade in mind.", [], 3),
     ];
 
     public static readonly IReadOnlyList<EditionInfo> Editions =
@@ -111,12 +113,19 @@ public static class Catalog
         new("gold", "Gold", "金", "+1 coin every time it fires.", 4),
     ];
 
-    /// <summary>The fortune teller's deals.</summary>
-    public static readonly IReadOnlyList<(string Id, string Name, string Kanji, string Text, int Price)> Deals =
+    /// <summary>The deals of the merchants who sell no wares: little events, each a risk or a trade.</summary>
+    public static readonly IReadOnlyList<(string Merchant, string Id, string Name, string Kanji, string Text, int Price)> Deals =
     [
-        ("blood", "A price in blood", "血", "Lose 10 health. Get a rare stone, shiny.", 0),
-        ("gamble", "The gamble", "賭", "Half the time a legendary charm. Otherwise nothing.", 4),
+        ("fortune", "blood", "A price in blood", "血", "Lose 10 health. Get a rare stone, shiny.", 0),
+        ("fortune", "gamble", "The gamble", "賭", "Half the time a legendary charm. Otherwise nothing.", 4),
+        ("shrine", "pray", "Pray", "祈", "Lose 6 health. One of your stones, by chance, turns shiny.", 0),
+        ("shrine", "offering", "An offering", "供", "+8 most health, and heal 8.", 4),
+        ("wanderer", "swap", "Trade stones", "換", "Give one of your common stones, by chance. Get a rare one.", 0),
+        ("wanderer", "dice", "A game of dice", "賽", "Bet 5 文. Half the time you win 12.", 5),
     ];
+
+    /// <summary>The merchants who sell no wares, only deals.</summary>
+    public static bool DealsOnly(string? merchant) => merchant is "fortune" or "shrine" or "wanderer";
 
     public static readonly IReadOnlyList<TravellerInfo> Travellers =
     [

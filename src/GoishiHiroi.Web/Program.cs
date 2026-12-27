@@ -6,6 +6,7 @@ using GoishiHiroi.Web.Data;
 using GoishiHiroi.Web.Dev;
 using GoishiHiroi.Web.Game;
 using GoishiHiroi.Web.Progress;
+using GoishiHiroi.Web.Roguelite;
 using GoishiHiroi.Web.Stats;
 using Microsoft.EntityFrameworkCore;
 
@@ -32,6 +33,7 @@ builder.Services.AddSingleton<IProgressStore, CookieProgressStore>();
 builder.Services.AddSingleton<ProgressTransfer>();
 builder.Services.AddSingleton<RecoveryCodes>();
 builder.Services.AddSingleton<Hints>();
+builder.Services.AddSingleton<RunStore>(); // the roguelite, dev only
 
 // Play statistics go to the database in connection string "Game" (Azure SQL; LocalDB when
 // developing). Without one the site works exactly the same, just without statistics.
@@ -81,6 +83,10 @@ builder.Services.AddRateLimiter(o =>
     o.AddPolicy("api", http => RateLimitPartition.GetFixedWindowLimiter(
         http.Connection.RemoteIpAddress?.ToString() ?? "unknown",
         _ => new FixedWindowRateLimiterOptions { PermitLimit = 120, Window = TimeSpan.FromMinutes(1) }));
+    // The roguelite (dev only) asks the server for the score on every stone tapped.
+    o.AddPolicy("run", http => RateLimitPartition.GetFixedWindowLimiter(
+        http.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+        _ => new FixedWindowRateLimiterOptions { PermitLimit = 900, Window = TimeSpan.FromMinutes(1) }));
     // Few tries per minute on the password-protected stats page, against password guessing.
     // Entering a transfer code: a few tries per minute, so codes can't be guessed.
     o.AddPolicy("transfer", http => RateLimitPartition.GetFixedWindowLimiter(
@@ -156,6 +162,28 @@ var pages = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
     ["/how-to-play"] = VersionedGamePage(app.Environment.WebRootPath, "how-to-play.html"),
     ["/nl/spelregels"] = VersionedGamePage(app.Environment.WebRootPath, "nl-spelregels.html"),
 };
+// The roguelite (道中, dev only while it's tried out): its page and files are only there in dev
+// mode; anyone else gets 404, as if they don't exist.
+var runPage = VersionedGamePage(app.Environment.WebRootPath, "run.html");
+app.Use(async (http, next) =>
+{
+    var path = http.Request.Path.Value ?? "";
+    var isRun = path.Equals("/run", StringComparison.OrdinalIgnoreCase);
+    if (isRun || path.StartsWith("/run.html", StringComparison.OrdinalIgnoreCase)
+        || path.StartsWith("/js/run", StringComparison.OrdinalIgnoreCase) || path.StartsWith("/css/run", StringComparison.OrdinalIgnoreCase))
+    {
+        if (!http.RequestServices.GetRequiredService<DevMode>().IsOn(http)) { http.Response.StatusCode = StatusCodes.Status404NotFound; return; }
+        if (isRun)
+        {
+            http.Response.ContentType = "text/html; charset=utf-8";
+            http.Response.Headers.CacheControl = "no-cache";
+            await http.Response.WriteAsync(runPage);
+            return;
+        }
+    }
+    await next();
+});
+
 // Each daily puzzle has its own address, /daily/2026-12-26, and /daily is today's: the game
 // page itself, which opens that puzzle.
 var dailyAddress = new System.Text.RegularExpressions.Regex(@"^/daily(/\d{4}-\d{2}-\d{2})?/?$", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
@@ -185,6 +213,7 @@ app.UseWhen(http => http.Request.Path.StartsWithSegments("/stats"), stats => sta
 app.MapRazorPages().RequireRateLimiting("stats");
 
 var api = app.MapGroup("/api").RequireRateLimiting("api");
+app.MapRunApi();
 
 // GET  /api/progress                          → every pack with the player's progress
 // GET  /api/packs/{pack}/levels/{id}          → one level, only if it's unlocked

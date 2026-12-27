@@ -1,0 +1,123 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>道中 · Goishi Hiroi</title>
+  <meta name="robots" content="noindex, nofollow">
+  <meta name="theme-color" content="#f1ebdf" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#1a1815" media="(prefers-color-scheme: dark)">
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <script src="/js/theme.js"></script>
+  <link rel="stylesheet" href="/css/site.css?v=2">
+  <link rel="stylesheet" href="/css/run.css?v=2">
+  <script src="/js/run.js?v=2" defer></script>
+</head>
+<!-- 道中 Dōchū: the roguelite. Dev only while it's tried out (the server hides this page otherwise). -->
+<body class="run-page">
+  <main class="run">
+    <header class="run-bar">
+      <a class="icon-btn" href="/" aria-label="Home">
+        <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M15 5l-7 7 7 7"/></svg>
+      </a>
+      <span class="run-name"><span lang="ja">道中</span> Dōchū <span class="run-dev">dev</span></span>
+      <button type="button" class="run-bag" id="bag" data-tip="bag" hidden></button>
+      <span class="run-coins" id="coins" data-tip="coins" aria-label="Coins" hidden></span>
+    </header>
+
+    <!-- before a journey -->
+    <section class="run-start" id="screenStart" hidden>
+      <p class="run-start-jp" lang="ja">道中</p>
+      <h1>Your path is your poker hand</h1>
+      <ol class="run-how">
+        <li>Stones from your bag are dealt onto the board, and you hold a few in your hand. <b>Place</b> them wherever you like.</li>
+        <li><b>Walk a path</b> with the usual rules: the first stone in a line, never turning back.</li>
+        <li>Every stone <b>fires in the order you pick it up</b>. <span class="k-white">White</span> adds points, <span class="k-black">black</span> adds mult, and every turn in your path adds +1 mult.</li>
+        <li>Points × mult is what the path scores. You have <b>three paths</b> to reach the target. Clear the whole board in one path for <b>×5</b>.</li>
+      </ol>
+      <p>After every board, the teahouse: a free stone for your bag, and charms that bend the rules. Eight boards to Kyoto.</p>
+      <button type="button" class="btn btn-primary" id="btnBegin">Begin the journey</button>
+    </section>
+
+    <!-- a board -->
+    <section class="run-play" id="screenPlay" hidden>
+      <div class="run-where">
+        <span id="where"></span>
+        <span class="run-master" id="master" data-tip="master" hidden></span>
+      </div>
+
+      <div class="run-target">
+        <div class="run-score" data-tip="score"><b id="score">0</b><span> / <span id="target">0</span></span></div>
+        <div class="run-meter" data-tip="score"><i id="meter"></i></div>
+        <div class="run-paths" id="paths" data-tip="paths" aria-label="Paths left"></div>
+      </div>
+
+      <div class="run-tally" id="tally" aria-live="polite">
+        <span class="tally-box" data-tip="points"><span class="tally-chips" id="chips">0</span><small>points</small></span>
+        <span class="tally-x">×</span>
+        <span class="tally-box" data-tip="mult"><span class="tally-mult" id="mult">1</span><small>mult</small></span>
+        <span class="tally-total" id="total" data-tip="total"></span>
+      </div>
+
+      <svg class="board run-board" id="board" role="group" aria-label="Board"></svg>
+
+      <p class="run-note" id="note" aria-live="polite"></p>
+
+      <div class="run-hand">
+        <span class="hand-label" data-tip="hand-label">Hand</span>
+        <div class="hand-stones" id="hand" aria-label="Your hand"></div>
+      </div>
+
+      <div class="run-actions">
+        <button type="button" class="btn" id="btnLift" data-tip="lift">Lift</button>
+        <button type="button" class="btn" id="btnUndo">Undo</button>
+        <button type="button" class="btn btn-primary" id="btnEndPath">End path</button>
+      </div>
+
+      <div class="run-loadout">
+        <div class="loadout-row" id="charms" data-label="Charms" aria-label="Charms"></div>
+      </div>
+    </section>
+
+    <!-- the teahouse, after a board is won -->
+    <section class="run-shop" id="screenShop" hidden>
+      <h2><span lang="ja">茶屋</span> Teahouse</h2>
+      <p class="shop-reward" id="reward"></p>
+
+      <h3>A stone for your bag, free</h3>
+      <div class="shop-offers" id="gifts"></div>
+
+      <h3>For sale</h3>
+      <div class="shop-offers" id="offers"></div>
+      <div class="shop-row">
+        <button type="button" class="btn" id="btnReroll" data-tip="reroll">Reroll</button>
+      </div>
+
+      <h3>Your charms</h3>
+      <div class="shop-owned" id="owned"></div>
+
+      <h3 id="bagTitle">Your bag</h3>
+      <p class="shop-hint">A thinner bag deals your best stones more often. You can take out one stone per visit.</p>
+      <div class="bag-list" id="bagList"></div>
+
+      <p class="run-note" id="shopNote" aria-live="polite"></p>
+      <div class="shop-row shop-go">
+        <button type="button" class="btn btn-primary" id="btnContinue">On to the next board</button>
+      </div>
+    </section>
+
+    <!-- the end of a journey -->
+    <section class="run-end" id="screenEnd" hidden>
+      <p class="run-end-seal" id="endSeal" lang="ja"></p>
+      <h2 id="endTitle"></h2>
+      <p id="endText"></p>
+      <dl class="run-stats" id="stats"></dl>
+      <button type="button" class="btn btn-primary" id="btnAgain">New journey</button>
+    </section>
+
+    <footer class="run-foot">
+      <button type="button" class="link-btn" id="btnAbandon" hidden>Abandon this journey</button>
+    </footer>
+  </main>
+</body>
+</html>

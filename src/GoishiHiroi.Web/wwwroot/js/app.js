@@ -1505,6 +1505,7 @@
       // The daily puzzle is optional: if it can't be loaded, the campaign still works.
       [state.progress, state.daily] = await Promise.all([api.progress(), api.daily().catch(() => null)]);
       el.devBadge.hidden = !state.progress.dev; // dev mode, turned on from /stats
+      $('runLink').hidden = !state.progress.dev; // the roguelite, dev only while it's tried out
     } catch {
       say(t('offline'));
       return;

@@ -150,8 +150,13 @@ public static class RunApi
 
         run.MapPost("/redraw", (HttpContext http, RunStore runs, IProgressStore store) =>
             With(http, runs, store, r => Answer(r, r.Redraw())));
+        // stop the walk here: it scores what it has
         run.MapPost("/giveup", (HttpContext http, RunStore runs, IProgressStore store) =>
-            With(http, runs, store, r => Answer(r, r.GiveUp())));
+            With(http, runs, store, r =>
+            {
+                var (result, error) = r.StopWalk();
+                return result is null ? Fail(error!) : Results.Ok(new { result, run = Dto(r) });
+            }));
         run.MapPost("/gift", (SlotRequest body, HttpContext http, RunStore runs, IProgressStore store) =>
             With(http, runs, store, r => Answer(r, r.TakeGift(body.Slot))));
         run.MapPost("/buy", (SlotRequest body, HttpContext http, RunStore runs, IProgressStore store) =>
@@ -162,15 +167,15 @@ public static class RunApi
             {
                 var place = (body.Place ?? []).Select(p => (p.Stone, new Cell(p.X, p.Y))).ToList();
                 var cells = (body.Path ?? []).Where(c => c.Length == 2).Select(c => new Cell(c[0], c[1])).ToList();
-                var (steps, health, error) = r.Preview(place, cells);
+                var (steps, error) = r.Preview(place, cells);
                 if (error is not null && steps.Count == 0) return Fail(error);
-                var events = steps.SelectMany(s => s.Events).ToList();
+                var last = steps[^1];
                 return Results.Ok(new
                 {
-                    damage = events.Where(e => e.Kind == "damage").Sum(e => e.Amount),
-                    hurt = r.Health - health,
-                    health,
-                    ended = steps.LastOrDefault()?.Ended,
+                    chips = last.Chips,
+                    mult = last.Mult,
+                    score = last.Score,
+                    ended = last.Ended,
                     steps = steps.Count,
                     error,
                 });
@@ -215,18 +220,17 @@ public static class RunApi
         var p = b.Path;
 
         return new RunDto(
-            r.Phase.ToString().ToLowerInvariant(), r.BoardNumber, Run.Boards, r.Coins, r.Health, r.MaxHealth, r.Seed,
+            r.Phase.ToString().ToLowerInvariant(), r.BoardNumber, Run.Boards, r.Coins, r.Seed,
             r.Charms.Select(id => Charm(id, Run.SellPrice(id))).ToArray(), Run.CharmSlots,
-            r.Bag.Select(s => new HandDto(s.Id, s.Kind, s.Edition)).OrderBy(s => s.Kind).ToArray(),
+            r.Bag.Select(s => new HandDto(s.Id, s.Kind, s.Edition, s.Growth)).OrderBy(s => s.Kind).ToArray(),
             new BoardDto(
-                b.Number, b.Size, b.MaxHealth, b.Tries, r.HandSizeNow, b.RedrawsLeft, r.DrawPile.Count + r.Discards.Count,
-                b.Layout.Select(kv => new PieceDto(kv.Key.X, kv.Key.Y, kv.Value.Kind, kv.Value.Stone, kv.Value.Enemy,
+                b.Number, b.Size, b.Target, b.Total, b.WalksLeft, b.WalksUsed, r.HandSizeNow, b.RedrawsLeft, r.DrawPile.Count + r.Discards.Count,
+                b.Layout.Select(kv => new PieceDto(kv.Key.X, kv.Key.Y, kv.Value.Kind, kv.Value.Stone, !kv.Value.Yours,
                     kv.Value.Stone is { } id ? r.Stone(id)?.Edition : null)).ToArray(),
-                b.Hand.Select(id => new HandDto(id, r.Stone(id)!.Kind, r.Stone(id)!.Edition)).ToArray(),
+                b.Hand.Select(id => new HandDto(id, r.Stone(id)!.Kind, r.Stone(id)!.Edition, r.Stone(id)!.Growth)).ToArray(),
                 master is null ? null : new MasterDto(master.Name, master.Text),
                 p is null ? null : new PathDto(
-                    p.Moves.Select(c => new[] { c.X, c.Y }).ToArray(),
-                    p.BoardHealth, p.BoardArmour, p.BoardPoison, p.BoardBurn, p.Armour, p.Poison, p.Burn)),
+                    p.Moves.Select(c => new[] { c.X, c.Y }).ToArray(), p.Chips, p.Mult, p.Poison, p.Burn, p.Score, p.Turns)),
             r.Phase == RunPhase.Shop
                 ? new ShopDto(
                     r.Gifts.Select((id, i) => new OfferDto(i, "stone", Stone(id), 0, r.GiftTaken, r.GiftEditions.ElementAtOrDefault(i))).ToArray(),
@@ -235,8 +239,8 @@ public static class RunApi
                     r.Merchants.Select(MerchantOf).ToArray(), r.Merchant is null ? null : MerchantOf(r.Merchant), r.LastDeal,
                     r.Relics.Select((id, i) => new OfferDto(i, "charm", Charm(id, 0), 0, r.RelicTaken, null)).ToArray())
                 : null,
-            new SummaryDto(r.BoardsWon, r.Tries, r.FirstTry),
-            KindsOn(r.EnemyLevelNow), r.Heat, Catalog.Traveller(r.Traveller)!.Name);
+            new SummaryDto(r.BoardsWon, r.BestWalk),
+            KindsOn(r.TroubleLevel), r.Heat, Catalog.Traveller(r.Traveller)!.Name, r.Levels);
     }
 
     private static RecordsDto RecordsOf(Records rec) => new(
@@ -257,12 +261,15 @@ public static class RunApi
             case "charm": return Charm(o.Id, o.Price);
             case "polish":
                 var e = Catalog.Edition(o.Id)!;
-                return new ItemDto(e.Id, e.Name, e.Kanji, $"Polish one of your stones: {e.Text.ToLowerInvariant()}", "rare", e.Price);
+                return new ItemDto(e.Id, e.Name, e.Kanji, $"Polish one of your stones: {e.Text.ToLowerInvariant()}", "rare", e.Price, "gold");
             case "remove":
-                return new ItemDto("remove", "Let a stone go", "捨", "Choose one of your stones below. The monk takes it out of your bag.", "rare", 0);
+                return new ItemDto("remove", "Let a stone go", "捨", "Choose one of your stones below. The monk takes it out of your bag.", "rare", 0, "tricks");
             case "deal":
                 var d = Catalog.Deals.First(x => x.Id == o.Id);
-                return new ItemDto(d.Id, d.Name, d.Kanji, d.Text, "legendary", d.Price);
+                return new ItemDto(d.Id, d.Name, d.Kanji, d.Text, "legendary", d.Price, "gold");
+            case "level":
+                var k = Catalog.Stone(o.Id)!;
+                return new ItemDto(k.Id, $"{k.Name}, level up", k.Kanji, $"Every {k.Name}: {Catalog.LevelUps[k.Id]}, for good.", "rare", 0, k.Family);
             default: return Stone(o.Id);
         }
     }
@@ -270,19 +277,19 @@ public static class RunApi
     private static ItemDto Stone(string id)
     {
         var s = Catalog.Stone(id)!;
-        return new ItemDto(s.Id, s.Name, s.Kanji, s.Text, s.Rarity.ToString().ToLowerInvariant(), s.Price);
+        return new ItemDto(s.Id, s.Name, s.Kanji, s.Text, s.Rarity.ToString().ToLowerInvariant(), s.Price, s.Family);
     }
 
     private static ItemDto Charm(string id, int price)
     {
         var c = Catalog.Charm(id)!;
-        return new ItemDto(c.Id, c.Name, c.Kanji, c.Text, c.Rarity.ToString().ToLowerInvariant(), price);
+        return new ItemDto(c.Id, c.Name, c.Kanji, c.Text, c.Rarity.ToString().ToLowerInvariant(), price, c.Family);
     }
 
-    /// <summary>What every kind of stone is, for the page to draw and explain; enemy numbers as on this board.</summary>
-    private static Dictionary<string, KindDto> KindsOn(int board) => Catalog.Stones
-        .ToDictionary(s => s.Id, s => new KindDto(s.Id, s.Name, s.Kanji, s.Enemy ? Catalog.EnemyText(s.Id, board) : s.Text, s.Enemy,
-            s.Enemy ? Catalog.EnemyIntent(s.Id, board) : null));
+    /// <summary>What every kind of stone is, for the page to draw and explain; trouble numbers as on this board.</summary>
+    private static Dictionary<string, KindDto> KindsOn(int level) => Catalog.Stones
+        .ToDictionary(s => s.Id, s => new KindDto(s.Id, s.Name, s.Kanji, s.Board ? Catalog.BoardText(s.Id, level) : s.Text, s.Family, s.Board,
+            s.Board ? Catalog.BoardIntent(s.Id, level) : null));
 
     private sealed record StartRequest(string? Traveller, int? Heat);
     private sealed record PreviewRequest(PlaceRequest[]? Place, int[][]? Path);
@@ -295,27 +302,27 @@ public static class RunApi
     private sealed record SellRequest(string? Id);
 
     // Phase: board, shop, won or lost.
-    private sealed record RunDto(string Phase, int Board, int Boards, int Coins, int Health, int MaxHealth, int Seed,
+    private sealed record RunDto(string Phase, int Board, int Boards, int Coins, int Seed,
         ItemDto[] Charms, int CharmSlots, HandDto[] Bag, BoardDto Field, ShopDto? Shop, SummaryDto Summary,
-        Dictionary<string, KindDto> Kinds, int Heat, string Traveller);
+        Dictionary<string, KindDto> Kinds, int Heat, string Traveller, Dictionary<string, int> Levels);
     // InBag: the stones still to draw on this board.
-    private sealed record BoardDto(int Number, int Size, int MaxHealth, int Tries, int HandSize, int Redraws, int InBag,
+    private sealed record BoardDto(int Number, int Size, long Target, long Total, int Walks, int WalksUsed, int HandSize, int Redraws, int InBag,
         PieceDto[] Pieces, HandDto[] Hand,
         MasterDto? Master, PathDto? Path);
     // A stone on the board: Stone is its id in your bag (null for enemy stones).
+    // Enemy: one of the board's own stones (a pebble or trouble).
     private sealed record PieceDto(int X, int Y, string Kind, int? Stone, bool Enemy, string? Edition);
-    private sealed record HandDto(int Id, string Kind, string? Edition);
-    private sealed record PathDto(int[][] Moves, int BoardHealth, int BoardArmour, int BoardPoison, int BoardBurn,
-        int Armour, int Poison, int Burn);
+    private sealed record HandDto(int Id, string Kind, string? Edition, int Growth);
+    private sealed record PathDto(int[][] Moves, double Chips, double Mult, int Poison, int Burn, long Score, int Turns);
     // Intent: what an enemy will do, in a word or two, shown under it on the board.
-    private sealed record KindDto(string Id, string Name, string Kanji, string Text, bool Enemy, string? Intent);
+    private sealed record KindDto(string Id, string Name, string Kanji, string Text, string Family, bool Enemy, string? Intent);
     private sealed record MerchantDto(string Id, string Name, string Kanji, string Line, bool Sells);
     private sealed record MasterDto(string Name, string Text);
     // Tag: the rarity.
-    private sealed record ItemDto(string Id, string Name, string Kanji, string Text, string Tag, int Price);
+    private sealed record ItemDto(string Id, string Name, string Kanji, string Text, string Tag, int Price, string Family);
     private sealed record ShopDto(OfferDto[] Gifts, OfferDto[] Offers, int RerollCost, int SmallestBag, string? Reward,
         MerchantDto[] Merchants, MerchantDto? Merchant, string? Deal, OfferDto[] Relics);
     // Kind: stone, charm, polish (pick a stone of yours) or deal (the fortune teller's).
     private sealed record OfferDto(int Slot, string Kind, ItemDto Item, int Price, bool Sold, string? Edition);
-    private sealed record SummaryDto(int BoardsWon, int Tries, int FirstTry);
+    private sealed record SummaryDto(int BoardsWon, long BestWalk);
 }

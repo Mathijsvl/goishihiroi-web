@@ -12,23 +12,20 @@ public sealed record ShopOffer(string Kind, string Id, int Price)
 
 /// <summary>
 /// One journey: 8 boards (the 4th and 8th are masters), the teahouse after every board beaten.
-/// Every board starts with only enemy stones on it. You place stones from your bag where you like;
-/// then one path has to pick up every stone, yours and the enemies', and bring the board's health
-/// to 0 on the way. Your stones are never used up: the bag only grows, in the teahouse.
-/// Your health carries over from board to board; armour lasts one path.
-/// Everything is decided here on the server, from one seed; the page sends swaps and steps.
+/// Every board has a target score. You place stones from your hand and walk one path through
+/// them, Goishi Hiroi style; every walk scores chips × mult, like a hand in Balatro. Reach the
+/// target within your walks to beat the board. Your stones are never used up: the bag only grows.
+/// Everything is decided here on the server, from one seed; the page sends what you do.
 /// </summary>
 public sealed class Run
 {
     public const int Boards = 8;
     public const int CharmSlots = 5;
     public const int StartCoins = 4;
-    public const int StartHealth = 60;
     public const int HandSize = 5;
     public const int Redraws = 2;
     public const int SmallestBag = 5;
-    public const int Breather = 6;     // health back after every board beaten
-    public const int SpringHealth = 25; // the hot spring
+    public const int Walks = 3;
 
     private readonly Random _random;
     private int _nextStoneId = 1;
@@ -38,7 +35,6 @@ public sealed class Run
         Seed = seed;
         _random = new Random(seed);
         Coins = StartCoins;
-        Health = MaxHealth = StartHealth;
         var who = Catalog.Traveller(traveller) ?? Catalog.Travellers[0];
         Traveller = who.Id;
         Heat = Math.Clamp(heat, 0, Catalog.MaxHeat);
@@ -50,16 +46,16 @@ public sealed class Run
     public int Seed { get; }
     public string Traveller { get; }
     public int Heat { get; }
-    /// <summary>How hard the enemies are: with heat, as if further along the road.</summary>
-    public int EnemyLevel => BoardNumber + Heat;
-    /// <summary>Every new try on a board makes its enemies angrier: they hit as if one board further on.</summary>
-    public int EnemyLevelNow => EnemyLevel + Math.Max(0, (Board?.Tries ?? 1) - 1);
+    /// <summary>How much trouble stones hurt: with heat, as if further along the road.</summary>
+    public int TroubleLevel => BoardNumber + Heat;
+    /// <summary>The temple's levels, by kind of stone: each makes its numbers bigger for good.</summary>
+    public Dictionary<string, int> Levels { get; } = [];
+    public int ExtraRedraws { get; set; }   // from offerings at the shrine
+    public int WalkPenalty { get; set; }    // walks fewer on the next board, from a price paid
     public bool Recorded { get; set; }   // counted in your records already
     public RunPhase Phase { get; private set; } = RunPhase.Board;
     public int BoardNumber { get; private set; } = 1;
     public int Coins { get; set; }
-    public int Health { get; set; }
-    public int MaxHealth { get; set; }
     public List<string> Charms { get; } = [];
     public List<BagStone> Bag { get; } = [];       // every stone you own
     public List<int> DrawPile { get; } = [];        // what's left to draw on this board
@@ -81,8 +77,7 @@ public sealed class Run
 
     // for the end of the journey
     public int BoardsWon { get; private set; }
-    public int Tries { get; private set; }
-    public int FirstTry { get; private set; }
+    public long BestWalk { get; private set; }
 
     public BagStone? Stone(int id) => Bag.FirstOrDefault(s => s.Id == id);
 
@@ -93,21 +88,22 @@ public sealed class Run
         return stone;
     }
 
-    /// <summary>Each board: its size, how many enemy stones, and its health.</summary>
-    public static (int Size, int Enemies, int Health) Spec(int board) => board switch
+    /// <summary>Each board: its size, its pebbles, its trouble stones, and the score to reach.</summary>
+    public static (int Size, int Pebbles, int Trouble, long Target) Spec(int board) => board switch
     {
-        1 => (6, 1, 12),
-        2 => (6, 2, 28),
-        3 => (6, 2, 44),
-        4 => (6, 3, 62),
-        5 => (6, 3, 100),
-        6 => (6, 4, 140),
-        7 => (6, 4, 180),
-        _ => (6, 5, 225),
+        1 => (6, 4, 0, 3_000),
+        2 => (6, 4, 1, 6_000),
+        3 => (6, 4, 2, 8_000),
+        4 => (6, 3, 3, 9_000),
+        5 => (6, 4, 3, 20_000),
+        6 => (6, 4, 4, 28_000),
+        7 => (6, 3, 4, 42_000),
+        _ => (6, 3, 5, 66_000),
     };
 
     public int HandSizeNow => HandSize + (Charms.Contains("pockets") ? 1 : 0) + (Charms.Contains("sleeves") ? 2 : 0);
-    public int RedrawsNow => Redraws + (Charms.Contains("restless") ? 1 : 0);
+    public int RedrawsNow => Redraws + ExtraRedraws + (Charms.Contains("restless") ? 1 : 0);
+    public int WalksNow(string? master) => Math.Max(1, Walks + (Charms.Contains("heart") ? 1 : 0) - (master == "tide" ? 1 : 0) - WalkPenalty);
 
     // ---------------------------------------------------------------- boards
 
@@ -116,31 +112,36 @@ public sealed class Run
 
     private void NewBoard()
     {
-        var master = BoardNumber % 4 == 0 ? Catalog.Masters[_random.Next(Catalog.Masters.Count)].Id : null;
-        var (size, enemies, health) = Spec(BoardNumber);
-        health = (int)Math.Round(health * (1 + 0.15 * Heat));
-        if (master == "swarm") enemies += 2;
+        // Still Water (turns don't count) only waits at the end of the journey
+        var masters = Catalog.Masters.Where(m => BoardNumber == Boards || m.Id != "calm").ToList();
+        var master = BoardNumber % 4 == 0 ? masters[_random.Next(masters.Count)].Id : null;
+        var (size, pebbles, trouble, target) = Spec(BoardNumber);
+        target = (long)Math.Round(target * (1 + 0.25 * Heat));
+        if (master == "swarm") trouble += 2;
 
-        // The enemies stand on points of a walk that can be cleared in one path, so there's always
-        // a way through them: the walk's other points are where a few of your stones could go.
+        // The board's stones stand on points of a walk that can be cleared in one path, so there's
+        // always a way through them: the walk's other points are where a few of your stones could go.
         List<Cell> walk;
         for (var tries = 0; ; tries++)
-            if (LevelGenerator.Walk(size, enemies + 3, _random) is { } w) { walk = w; break; }
+            if (LevelGenerator.Walk(size, pebbles + trouble + 3, _random) is { } w) { walk = w; break; }
 
-        var enemyKinds = Catalog.EnemiesOn(BoardNumber);
+        var kinds = Catalog.TroubleOn(BoardNumber);
         var layout = new Dictionary<Cell, Piece>();
-        foreach (var c in walk.OrderBy(_ => _random.Next()).Take(enemies))
-            layout[c] = new Piece(enemyKinds[_random.Next(enemyKinds.Count)]);
+        var spots = walk.OrderBy(_ => _random.Next()).Take(pebbles + trouble).ToList();
+        for (var i = 0; i < spots.Count; i++)
+            layout[spots[i]] = new Piece(i < trouble ? kinds[_random.Next(kinds.Count)] : "pebble");
 
         Board = new Board
         {
             Number = BoardNumber,
             Size = size,
-            MaxHealth = health,
+            Target = target,
             Master = master,
             Layout = layout,
             RedrawsLeft = RedrawsNow,
+            WalksLeft = WalksNow(master),
         };
+        WalkPenalty = 0;
 
         // a hand drawn from the whole bag, shuffled
         DrawPile.Clear();
@@ -214,11 +215,12 @@ public sealed class Run
     /// What walking on would do, without doing it: the stones placed as given (on top of the board
     /// as it is), then the steps, from the path being walked if there is one. Nothing is kept.
     /// </summary>
-    public (List<StepResult> Steps, int Health, string? Error) Preview(IReadOnlyList<(int Stone, Cell Cell)> place, IReadOnlyList<Cell> cells)
+    public (List<StepResult> Steps, string? Error) Preview(IReadOnlyList<(int Stone, Cell Cell)> place, IReadOnlyList<Cell> cells)
     {
-        if (Phase != RunPhase.Board || Board is not { } board) return ([], Health, "There’s no board.");
-        if (place.Count > 0 && board.Path is not null) return ([], Health, "Not while you’re walking a path.");
-        var (layout, hand, path, health) = (new Dictionary<Cell, Piece>(board.Layout), board.Hand.ToList(), board.Path, Health);
+        if (Phase != RunPhase.Board || Board is not { } board) return ([], "There’s no board.");
+        if (place.Count > 0 && board.Path is not null) return ([], "Not while you’re walking a path.");
+        var (layout, hand, path) = (new Dictionary<Cell, Piece>(board.Layout), board.Hand.ToList(), board.Path);
+        var growth = Bag.ToDictionary(s => s, s => s.Growth);
         board.Path = path?.Clone();
         var steps = new List<StepResult>();
         string? error = null;
@@ -234,7 +236,7 @@ public sealed class Run
                     steps.Add(result);
                     if (result.Ended is not null) break;
                 }
-            return (steps, Health, error);
+            return (steps, error);
         }
         finally
         {
@@ -243,7 +245,7 @@ public sealed class Run
             board.Hand.Clear();
             board.Hand.AddRange(hand);
             board.Path = path;
-            Health = health;
+            foreach (var (stone, g) in growth) stone.Growth = g;
         }
     }
 
@@ -254,53 +256,62 @@ public sealed class Run
         if (Phase != RunPhase.Board || Board is not { } board) return (null, "There’s no board to play.");
         var (result, error) = Fight.Step(this, cell);
         if (result is null) return (null, error);
-
-        switch (result.Ended)
-        {
-            case "won": WinBoard(); break;
-            case "lost": Health = 0; Phase = RunPhase.Lost; break;
-            case "stuck" or "survived": GiveUp(); break;
-        }
+        if (result.Ended is not null) EndWalk(result);
         return (result, null);
     }
 
-    /// <summary>Ends the path being walked. The board is set up again as you arranged it; your wounds stay.</summary>
-    public string? GiveUp()
+    /// <summary>Stops the walk here: it scores what it has (no clean path, though).</summary>
+    public (StepResult? Result, string? Error) StopWalk()
     {
-        if (Phase != RunPhase.Board || Board?.Path is null) return "You’re not walking a path.";
-        Board.Path = null;
-        Board.Tries++;
-        // a failed path always leaves you one redraw, so a bad hand can't trap you on a board
-        if (Board.RedrawsLeft == 0) Board.RedrawsLeft = 1;
-        return null;
+        if (Phase != RunPhase.Board || Board?.Path is not { } path) return (null, "You’re not walking a path.");
+        var events = new List<FightEvent>();
+        Fight.Finish(this, path, events, clean: false, path.Moves[^1]);
+        var result = new StepResult(events, "stopped", path.Chips, path.Mult, path.Score);
+        EndWalk(result);
+        return (result, null);
+    }
+
+    /// <summary>A walk is over: its score counts, then the board is beaten, lost, or set for the next walk.</summary>
+    private void EndWalk(StepResult result)
+    {
+        var board = Board!;
+        var path = board.Path!;
+        board.Total += path.Score;
+        board.BestWalk = Math.Max(board.BestWalk, path.Score);
+        BestWalk = Math.Max(BestWalk, path.Score);
+        board.Coins += path.Coins;
+        board.WalksUsed++;
+        board.WalksLeft--;
+        result.Total = board.Total;
+        if (board.Total >= board.Target) { result.Outcome = "won"; WinBoard(); return; }
+        if (board.WalksLeft <= 0) { result.Outcome = "lost"; Phase = RunPhase.Lost; return; }
+
+        // the next walk: the stones you walked go to the discards, new ones come into your hand
+        result.Outcome = "next";
+        board.Path = null;
+        foreach (var (cell, piece) in board.Layout.Where(kv => kv.Value.Yours).ToList())
+        {
+            board.Layout.Remove(cell);
+            Discards.Add(piece.Stone!.Value);
+        }
+        FillHand();
     }
 
     private void WinBoard()
     {
         var board = Board!;
-        var path = board.Path!;
         BoardsWon++;
-        Tries += board.Tries;
-        if (board.Tries == 1) FirstTry++;
 
         var earned = new List<string>();
         var basic = board.IsMaster ? 5 : 3;
         earned.Add($"+{basic} for the board");
-        var bonus = board.Tries == 1 ? 2 : 0;
-        if (bonus > 0) earned.Add("+2 for the first try");
-        if (path.Coins > 0) earned.Add($"+{path.Coins} from coin stones");
-        if (Charms.Contains("overkill") && path.Overkill >= 5)
-        {
-            path.Coins += path.Overkill / 5;
-            earned.Add($"+{path.Overkill / 5} from Overkill");
-        }
+        if (board.WalksLeft > 0) earned.Add($"+{board.WalksLeft} for walks to spare");
+        if (board.Coins > 0) earned.Add($"+{board.Coins} from your stones");
+        var overkill = Charms.Contains("overkill") ? (int)Math.Min(20, (board.Total - board.Target) * 4 / Math.Max(1, board.Target)) : 0;
+        if (overkill > 0) earned.Add($"+{overkill} from Overkill");
         var interest = Math.Min(Coins / 5, 5);
         if (interest > 0) earned.Add($"+{interest} interest");
-        Coins += basic + bonus + path.Coins + interest;
-        if (Charms.Contains("lotus")) { Health = Math.Min(MaxHealth, Health + 4); earned.Add("Lotus healed you for 4"); }
-        // a breather after every board
-        var breath = Math.Min(Breather, MaxHealth - Health);
-        if (breath > 0) { Health += breath; earned.Add($"+{breath} health to catch your breath"); }
+        Coins += basic + board.WalksLeft + board.Coins + overkill + interest;
         LastReward = string.Join(", ", earned);
         board.Path = null;
 
@@ -322,8 +333,8 @@ public sealed class Run
         // Like The Bazaar: three stops to choose one from. Always one that sells something; the
         // others anything this far along the road (no hot spring when you're at full health).
         Merchants.Clear();
-        var open = Catalog.Merchants.Where(m => m.From <= BoardNumber && (m.Id != "rest" || Health < MaxHealth)).ToList();
-        var sellers = open.Where(m => m.Wares.Count > 0).ToList();
+        var open = Catalog.Merchants.Where(m => m.From <= BoardNumber).ToList();
+        var sellers = open.Where(m => Catalog.Sells(m.Id)).ToList();
         var picked = new List<MerchantInfo> { Weighted(sellers, StopWeight) };
         while (picked.Count < 3 && open.Except(picked).ToList() is { Count: > 0 } left) picked.Add(Weighted(left, StopWeight));
         Merchants.AddRange(picked.OrderBy(_ => _random.Next()).Select(m => m.Id));
@@ -354,11 +365,17 @@ public sealed class Run
         switch (Merchant)
         {
             case "gift": return;
+            case "temple":
+                // three kinds you could level up: ones in your bag, and the pebbles
+                var kinds = Catalog.LevelUps.Keys.Where(k => k == "pebble" || Bag.Any(s => s.Kind == k)).OrderBy(_ => _random.Next()).Take(3);
+                foreach (var k in kinds) Shop.Add(new ShopOffer("level", k, 0));
+                return;
             case "monk":
                 Shop.Add(new ShopOffer("remove", "remove", 0));
                 return;
             case "polisher":
                 foreach (var e in Catalog.Editions) Shop.Add(new ShopOffer("polish", e.Id, e.Price));
+                if (!Charms.Contains("kintsugi")) Shop.Add(new ShopOffer("charm", "kintsugi", Catalog.Charm("kintsugi")!.Price));
                 return;
             case var m when Catalog.DealsOnly(m):
                 foreach (var d in Catalog.Deals.Where(d => d.Merchant == m)) Shop.Add(new ShopOffer("deal", d.Id, d.Price));
@@ -422,7 +439,6 @@ public sealed class Run
         if (slot < 0 || slot >= Relics.Count) return "That isn’t on offer.";
         if (Charms.Count >= CharmSlots) return "Your charm slots are full. Sell one first.";
         Charms.Add(Relics[slot]);
-        if (Relics[slot] == "heart") { MaxHealth += 15; Health += 15; }
         RelicTaken = true;
         return null;
     }
@@ -453,10 +469,17 @@ public sealed class Run
             if (mine.Edition == offer.Id) return "That stone already has it.";
             Coins -= offer.Price;
             mine.Edition = offer.Id;
-            foreach (var o in Shop) o.Sold = true; // one stone per visit
+            foreach (var o in Shop.Where(o => o.Kind == "polish")) o.Sold = true; // one stone per visit
             return null;
         }
         if (offer.Kind == "deal") return Deal(offer);
+        if (offer.Kind == "level")
+        {
+            Levels[offer.Id] = Levels.GetValueOrDefault(offer.Id) + 1;
+            foreach (var o in Shop) o.Sold = true; // one level per visit
+            LastDeal = $"{Catalog.Stone(offer.Id)!.Name} is level {Levels[offer.Id] + 1} now: {Catalog.LevelUps[offer.Id]}.";
+            return null;
+        }
         if (offer.Kind == "remove")
         {
             if (stone is not { } gone || Stone(gone) is not { } leaving) return "Choose one of your stones to let go.";
@@ -473,26 +496,17 @@ public sealed class Run
         else
         {
             Charms.Add(offer.Id);
-            if (offer.Id == "heart") { MaxHealth += 15; Health += 15; }
         }
         return null;
     }
 
     private string? Deal(ShopOffer offer)
     {
-        if (offer.Id == "soak")
+        if (offer.Id == "pray")
         {
-            if (Health >= MaxHealth) return "You’re already at full health.";
-            var healed = Math.Min(SpringHealth, MaxHealth - Health);
-            Health += healed;
-            LastDeal = $"The hot water does you good: +{healed} health.";
-        }
-        else if (offer.Id == "pray")
-        {
-            if (Health <= 6) return "You don’t have the health to spare.";
             var plain = Bag.Where(s => s.Edition is null).ToList();
             if (plain.Count == 0) return "All your stones shine already.";
-            Health -= 6;
+            Coins -= offer.Price;
             var blessed = plain[_random.Next(plain.Count)];
             blessed.Edition = "shiny";
             LastDeal = $"Your {Catalog.Stone(blessed.Kind)!.Name} shines now.";
@@ -500,9 +514,8 @@ public sealed class Run
         else if (offer.Id == "offering")
         {
             Coins -= offer.Price;
-            MaxHealth += 8;
-            Health = Math.Min(MaxHealth, Health + 8);
-            LastDeal = "You feel stronger: +8 most health.";
+            ExtraRedraws++;
+            LastDeal = "One more redraw on every board, from now on.";
         }
         else if (offer.Id == "swap")
         {
@@ -523,12 +536,11 @@ public sealed class Run
         }
         else if (offer.Id == "blood")
         {
-            if (Health <= 10) return "You don’t have the health to spare.";
-            Health -= 10;
+            WalkPenalty++;
             var rares = Catalog.ForSale.Where(s => s.Rarity != Rarity.Common).ToList();
             var got = rares[_random.Next(rares.Count)];
             AddStone(got.Id).Edition = "shiny";
-            LastDeal = $"You got a shiny {got.Name}.";
+            LastDeal = $"You got a shiny {got.Name}. The next board gives you one walk fewer.";
         }
         else
         {
@@ -551,7 +563,6 @@ public sealed class Run
     {
         if (Phase != RunPhase.Shop) return "You can sell in the teahouse.";
         if (!Charms.Remove(charm)) return "You don’t have that charm.";
-        if (charm == "heart") { MaxHealth -= 15; Health = Math.Min(Health, MaxHealth); }
         Coins += SellPrice(charm);
         return null;
     }

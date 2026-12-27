@@ -3,20 +3,21 @@ using GoishiHiroi.Web.Roguelite;
 
 namespace GoishiHiroi.Tests;
 
-/// <summary>道中, the battle version: place your stones, clear the board in one path, fight as you go.</summary>
+/// <summary>道中: place your stones, walk one path, score chips × mult like a hand in Balatro.</summary>
 public class RogueliteTests
 {
-    // yours in lower case, the enemy's in upper case
+    // yours in lower case, the board's own in upper case
     private static readonly Dictionary<char, string> Kinds = new()
     {
-        ['b'] = "blade", ['v'] = "venom", ['f'] = "fire", ['a'] = "armour", ['h'] = "heal",
-        ['e'] = "echo", ['w'] = "whet", ['c'] = "cleanse", ['t'] = "thorn", ['$'] = "coin",
-        ['l'] = "lightning", ['x'] = "bomb", ['o'] = "oil", ['q'] = "wither", ['m'] = "mirror",
-        ['O'] = "oni", ['S'] = "snake", ['E'] = "ember", ['G'] = "guard", ['P'] = "priest", ['W'] = "spider", ['K'] = "kappa",
+        ['b'] = "blade", ['w'] = "whet", ['t'] = "thorn", ['x'] = "bomb", ['a'] = "armour",
+        ['h'] = "bloom", ['c'] = "spring", ['l'] = "lightning", ['v'] = "venom", ['q'] = "wither",
+        ['f'] = "fire", ['o'] = "oil", ['r'] = "sprout", ['g'] = "gather", ['d'] = "drum",
+        ['e'] = "echo", ['m'] = "mirror", ['$'] = "coin",
+        ['P'] = "pebble", ['O'] = "oni", ['S'] = "snake", ['E'] = "ember", ['W'] = "spider", ['K'] = "kappa",
     };
 
-    /// <summary>A board from rows, with the given health; your stones on it as if you'd placed them.</summary>
-    private static Run RunOn(string[] rows, int health = 1_000, string? master = null, params string[] charms)
+    /// <summary>A board from rows, with the given target; your stones on it as if you'd placed them.</summary>
+    private static Run RunOn(string[] rows, long target = 1_000_000, string? master = null, int walks = 3, params string[] charms)
     {
         var run = new Run(1);
         run.Charms.AddRange(charms);
@@ -27,7 +28,10 @@ public class RogueliteTests
                 if (!Kinds.TryGetValue(rows[y][x], out var kind)) continue;
                 layout[new Cell(x, y)] = char.IsUpper(rows[y][x]) ? new Piece(kind) : new Piece(kind, run.AddStone(kind).Id);
             }
-        run.UseBoard(new Board { Number = 1, Size = Math.Max(rows.Length, rows.Max(r => r.Length)), MaxHealth = health, Master = master, Layout = layout });
+        run.UseBoard(new Board
+        {
+            Number = 1, Size = Math.Max(rows.Length, rows.Max(r => r.Length)), Target = target, Master = master, Layout = layout, WalksLeft = walks,
+        });
         return run;
     }
 
@@ -44,158 +48,204 @@ public class RogueliteTests
         return results;
     }
 
-    private static int DamageToBoard(IEnumerable<StepResult> steps) =>
-        steps.SelectMany(s => s.Events).Where(e => e.Kind == "damage").Sum(e => e.Amount);
+    private static long Score(Run run, params (int x, int y)[] cells) => Walk(run, cells)[^1].Score;
+
+    // ---------------------------------------------------------------- scoring
 
     [Fact]
-    public void Clearing_the_board_with_its_health_at_zero_beats_it()
+    public void A_walk_scores_chips_times_mult_and_a_clean_path_doubles_it()
     {
-        var run = RunOn(["bb"], health: 10);
-        var steps = Walk(run, (0, 0), (1, 0));
+        var steps = Walk(RunOn(["bb"]), (0, 0), (1, 0));
+        Assert.Equal("cleared", steps[^1].Ended);
+        Assert.Equal(20, steps[^1].Chips);
+        Assert.Equal(2, steps[^1].Mult);       // 1, ×2 for the clean path
+        Assert.Equal(40, steps[^1].Score);
+    }
 
-        Assert.Equal("won", steps[^1].Ended);
+    [Fact]
+    public void Reaching_the_target_beats_the_board()
+    {
+        var run = RunOn(["bb"], target: 40);
+        var steps = Walk(run, (0, 0), (1, 0));
+        Assert.Equal("won", steps[^1].Outcome);
         Assert.Equal(RunPhase.Shop, run.Phase);
     }
 
     [Fact]
-    public void Clearing_the_board_while_it_still_lives_fails_and_it_can_be_tried_again()
+    public void Missing_the_target_leaves_another_walk_and_a_new_hand()
     {
-        var run = RunOn(["bb"], health: 11);
+        var run = RunOn(["bb"], target: 100);
         var steps = Walk(run, (0, 0), (1, 0));
-
-        Assert.Equal("survived", steps[^1].Ended);
-        Assert.Equal(RunPhase.Board, run.Phase);
-        Assert.Null(run.Board!.Path);
-        Assert.Equal(2, run.Board.Tries);
-        Assert.Equal(2, run.Board.Layout.Count); // set up again as placed
+        Assert.Equal("next", steps[^1].Outcome);
+        Assert.Equal(40, run.Board!.Total);
+        Assert.Equal(2, run.Board.WalksLeft);
+        Assert.DoesNotContain(run.Board.Layout.Values, p => p.Yours);   // walked stones went to the discards
+        Assert.Equal(run.HandSizeNow, run.Board.Hand.Count);
+        Assert.Null(run.Board.Path);
     }
 
     [Fact]
-    public void A_path_that_gets_stuck_fails()
+    public void Running_out_of_walks_ends_the_journey()
     {
-        var run = RunOn(["b.b", ".b.", "..."]);
-        var steps = Walk(run, (0, 0), (2, 0));
+        var run = RunOn(["bb"], target: 1000, walks: 1);
+        Assert.Equal("lost", Walk(run, (0, 0), (1, 0))[^1].Outcome);
+        Assert.Equal(RunPhase.Lost, run.Phase);
+    }
+
+    [Fact]
+    public void A_stuck_path_still_scores_but_isnt_clean()
+    {
+        var steps = Walk(RunOn(["b.", ".b"]), (0, 0));
         Assert.Equal("stuck", steps[^1].Ended);
+        Assert.Equal(10, steps[^1].Score);
     }
 
     [Fact]
-    public void Enemy_stones_hit_you_and_armour_takes_it_first()
+    public void You_can_stop_a_walk_and_score_what_you_have()
     {
-        // 1 while the Oni waits, then its hit when it's picked up
-        var bare = RunOn(["bO", ".."]);
-        Walk(bare, (0, 0), (1, 0));
-        Assert.Equal(Run.StartHealth - 1 - Catalog.EnemyPower(1).Oni, bare.Health);
-
-        var armoured = RunOn(["aO", ".."]);
-        Walk(armoured, (0, 0), (1, 0));
-        Assert.Equal(Run.StartHealth, armoured.Health);
-    }
-
-    [Fact]
-    public void Poison_hurts_again_on_every_stone_picked_up()
-    {
-        // venom: 2 at once, then a blade (5) and 2, a blade (5) and 2
-        var run = RunOn(["vbb"]);
-        Assert.Equal(16, DamageToBoard(Walk(run, (0, 0), (1, 0), (2, 0))));
-    }
-
-    [Fact]
-    public void Poison_goes_past_armour_damage_does_not()
-    {
-        // the guard's armour takes most of the blade's 5; the poison ticks (2, 2) go straight through
-        var run = RunOn(["Gvb"]);
-        Assert.Equal(5 - Catalog.EnemyPower(1).Guard + 2 + 2, DamageToBoard(Walk(run, (0, 0), (1, 0), (2, 0))));
-    }
-
-    [Fact]
-    public void Burn_grows_with_fire_in_a_row_and_dies_down_after_other_stones()
-    {
-        // fire: burn 4, ticks 4; fire in a row: +8 → 12, ticks 12; blade 5, burn ticks 12, then 11; blade 5, ticks 11
-        var run = RunOn(["ffbb"]);
-        Assert.Equal(4 + 12 + 5 + 12 + 5 + 11, DamageToBoard(Walk(run, (0, 0), (1, 0), (2, 0), (3, 0))));
-    }
-
-    [Fact]
-    public void Enemy_stones_waiting_on_the_board_hit_you_every_step()
-    {
-        // two blades first: the Oni wait, 1 a step; then each Oni hits, and while one is left it waits for 1
-        var run = RunOn(["bbOO"]);
-        var oni = Catalog.EnemyPower(1).Oni;
-        Walk(run, (0, 0), (1, 0), (2, 0), (3, 0));
-        Assert.Equal(Run.StartHealth - 1 - 1 - (oni + 1) - oni, run.Health);
+        var run = RunOn(["bbb"]);
+        Walk(run, (0, 0), (1, 0));
+        var (result, error) = run.StopWalk();
+        Assert.Null(error);
+        Assert.Equal(20, result!.Score);
+        Assert.Equal(20, run.Board!.Total);
     }
 
     [Fact]
     public void A_stone_reached_after_a_turn_fires_twice()
     {
-        // right to left along the top, then down: the last blade fires twice
-        var run = RunOn(["bb", "b."]);
-        var steps = Walk(run, (1, 0), (0, 0), (0, 1));
-        Assert.Equal(5 + 5 + 10, DamageToBoard(steps));
-        Assert.Contains(steps[^1].Events, e => e.Kind == "turn");
+        // right along the top, then down: the last blade fires twice
+        Assert.Equal((10 + 10 + 20) * 2, Score(RunOn(["bb", ".b"]), (0, 0), (1, 0), (1, 1)));
     }
 
     [Fact]
-    public void The_boards_health_stops_at_zero_so_a_priest_heals_it_from_there()
+    public void Bloom_adds_mult_and_spring_multiplies_it()
     {
-        var run = RunOn(["bbP"], health: 3);
-        Walk(run, (0, 0));
-        Assert.Equal(0, run.Board!.Path!.BoardHealth);
-        var steps = Walk(run, (1, 0), (2, 0));
-        Assert.Equal("survived", steps[^1].Ended);            // healed back up from 0
-        Assert.Contains(steps[^1].Events, e => e.Kind == "board-heal" && e.Amount == 3);
+        Assert.Equal(10 * (1 + 3) * 2, Score(RunOn(["bh"]), (0, 0), (1, 0)));
+        Assert.Equal(10 * 4 * 1.5 * 2, Score(RunOn(["bhc"]), (0, 0), (1, 0), (2, 0)));
+    }
+
+    [Fact]
+    public void Poison_adds_to_mult_after_every_stone()
+    {
+        // venom: poison 1, then every stone adds 1 mult: 1+1+1+1 = 4, ×2 clean
+        Assert.Equal(20 * 4 * 2, Score(RunOn(["vbb"]), (0, 0), (1, 0), (2, 0)));
+        // wither adds the poison 3 more times
+        Assert.Equal(10 * (1 + 1 + 3 + 1 + 1) * 2, Score(RunOn(["vqb"]), (0, 0), (1, 0), (2, 0)));
+    }
+
+    [Fact]
+    public void Burn_adds_to_chips_grows_with_fire_in_a_row_and_dies_down()
+    {
+        // fire: burn 5 (5 chips); blade 10 and burn 5, then it dies down to 4; blade 10 and 4
+        Assert.Equal((5 + 15 + 14) * 2, Score(RunOn(["fbb"]), (0, 0), (1, 0), (2, 0)));
+        // fire in a row: 5, then 10 more (15); oil doubles it to 30
+        Assert.Equal((5 + 15 + 30) * 2, Score(RunOn(["ffo"]), (0, 0), (1, 0), (2, 0)));
     }
 
     [Fact]
     public void Lightning_doubles_for_every_lightning_before_it()
     {
-        var run = RunOn(["lll"]);
-        Assert.Equal(3 + 6 + 12, DamageToBoard(Walk(run, (0, 0), (1, 0), (2, 0))));
+        Assert.Equal((1 + 2 + 4 + 8) * 2, Walk(RunOn(["lll"]), (0, 0), (1, 0), (2, 0))[^1].Mult);
+        Assert.Equal((1 + 2 + 8 + 32) * 2, Walk(RunOn(["lll"], charms: "thunderhead"), (0, 0), (1, 0), (2, 0))[^1].Mult);
     }
 
     [Fact]
-    public void A_bomb_hurts_more_with_stones_around_it()
+    public void Pebbles_give_chips_and_the_garden_makes_them_better()
     {
-        // the bomb in the middle of a plus, picked up first: 4 around it
-        var run = RunOn([".b.", "bxb", ".b."]);
-        Assert.Equal(16, DamageToBoard(Walk(run, (1, 1))));
+        Assert.Equal(10 * 2, Score(RunOn(["PP"]), (0, 0), (1, 0)));
+        Assert.Equal(30 * 2, Score(RunOn(["PP"], charms: "garden"), (0, 0), (1, 0)));
+        Assert.Equal(0, Score(RunOn(["PP"], master: "iron"), (0, 0), (1, 0)));
+        // the gatherer counts the pebbles before it
+        Assert.Equal((5 + 5 + 16) * 2, Score(RunOn(["PPg"]), (0, 0), (1, 0), (2, 0)));
     }
 
     [Fact]
-    public void Enemy_stones_get_stronger_further_on()
+    public void Trouble_stones_take_away_but_armour_stops_one()
     {
-        Assert.True(Catalog.EnemyPower(8).Oni > Catalog.EnemyPower(1).Oni);
-        Assert.True(Run.Spec(8).Health > Run.Spec(1).Health * 10);
+        var oni = Catalog.TroublePower(1).Oni;
+        Assert.Equal(Math.Max(0, 10 - oni) * 2, Score(RunOn(["bO"]), (0, 0), (1, 0)));
+        Assert.Equal(5 * 2, Score(RunOn(["aO"]), (0, 0), (1, 0)));
+        // thorny skin turns trouble into mult
+        Assert.Equal(10 * (1 + 3) * 2, Score(RunOn(["bO"], charms: "thorns"), (0, 0), (1, 0)));
+        // a spider webs the next stone
+        Assert.Equal(0, Score(RunOn(["Wb"]), (0, 0), (1, 0)));
+        // a kappa washes the poison away
+        // (venom ticks twice, then the kappa takes the poison: no more ticks)
+        Assert.Equal(20 * (1 + 1 + 1) * 2, Score(RunOn(["vbKb"]), (0, 0), (1, 0), (2, 0), (3, 0)));
     }
 
     [Fact]
-    public void Enemy_poison_hurts_you_until_cleansed()
+    public void A_mirror_doubles_the_next_stone_and_an_echo_repeats_the_last()
     {
-        var run = RunOn(["Scb"]);
-        Walk(run, (0, 0), (1, 0), (2, 0));
-        Assert.Equal(Run.StartHealth - 1, run.Health);
+        Assert.Equal((20 + 10) * 2, Score(RunOn(["mbb"]), (0, 0), (1, 0), (2, 0)));
+        Assert.Equal(20 * 2, Score(RunOn(["be"]), (0, 0), (1, 0)));
     }
 
     [Fact]
-    public void An_echo_even_echoes_an_enemy()
+    public void Drums_and_momentum_reward_turns()
     {
-        var run = RunOn(["Oe"]);
-        Walk(run, (0, 0), (1, 0));
-        Assert.Equal(Run.StartHealth - 2 * Catalog.EnemyPower(1).Oni, run.Health);
+        // the drum comes after a turn: it fires twice, +2 mult for the one turn each time
+        Assert.Equal(20 * (1 + 4) * 2, Score(RunOn(["bb", ".d"]), (0, 0), (1, 0), (1, 1)));
+        Assert.Equal(40 * (1 + 2) * 2, Score(RunOn(["bb", ".b"], charms: "momentum"), (0, 0), (1, 0), (1, 1)));
     }
 
     [Fact]
-    public void Your_health_carries_over_and_running_out_ends_the_journey()
+    public void A_sprout_grows_every_time_it_fires_for_the_whole_journey()
     {
-        var run = RunOn(["bO"], health: 50);
-        Walk(run, (0, 0), (1, 0));        // survived: the board lives
-        Assert.Equal(Run.StartHealth - 1 - Catalog.EnemyPower(1).Oni, run.Health);
+        var run = RunOn(["rb"]);
+        Assert.Equal(10 * 2 * 2, Score(run, (0, 0), (1, 0)));
+        Assert.Equal(1, run.Bag.Single(s => s.Kind == "sprout").Growth);
+    }
 
-        run.Health = 3;
+    [Fact]
+    public void The_temple_levels_make_a_kind_of_stone_better_for_good()
+    {
+        var run = RunOn(["bb"]);
+        run.Levels["blade"] = 1;
+        Assert.Equal(32 * 2, Score(run, (0, 0), (1, 0)));
+    }
+
+    [Fact]
+    public void A_shiny_stone_fires_once_more_and_a_gold_one_pays()
+    {
+        var run = RunOn(["bb"], target: 1);
+        run.Bag[^2].Edition = "shiny";
+        run.Bag[^1].Edition = "gold";
         var steps = Walk(run, (0, 0), (1, 0));
-        Assert.Equal("lost", steps[^1].Ended);
-        Assert.Equal(RunPhase.Lost, run.Phase);
+        Assert.Equal(30 * 2, steps[^1].Score);
+        Assert.Contains(steps.SelectMany(s => s.Events), e => e.Kind == "coins" && e.Label == "Gold");
     }
+
+    [Fact]
+    public void Some_charms_multiply_the_whole_walk()
+    {
+        // the great drum: ×2 with 4 turns or more
+        var zigzag = new[] { "bb...", ".bb..", "..bb.", "...b." };
+        var cells = new[] { (0, 0), (1, 0), (1, 1), (2, 1), (2, 2), (3, 2), (3, 3) };
+        var plain = Score(RunOn(zigzag), cells);
+        Assert.Equal(plain * 2, Score(RunOn(zigzag, charms: "taiko"), cells));
+        // the hourglass: ×2 on the second walk
+        var run = RunOn(["bb"], charms: "hourglass");
+        Assert.Equal(40, Score(run, (0, 0), (1, 0)));
+        run.Board!.Layout[new Cell(0, 0)] = new Piece("blade", run.AddStone("blade").Id);
+        run.Board.Layout[new Cell(1, 0)] = new Piece("blade", run.AddStone("blade").Id);
+        Assert.Equal(80, Score(run, (0, 0), (1, 0)));
+    }
+
+    [Fact]
+    public void A_preview_tells_what_steps_would_do_and_changes_nothing()
+    {
+        var run = RunOn(["rb"]);
+        var (steps, error) = run.Preview([], [new Cell(0, 0), new Cell(1, 0)]);
+        Assert.Null(error);
+        Assert.Equal(2, steps.Count);
+        Assert.Null(run.Board!.Path);
+        Assert.Equal(0, run.Bag.Single(s => s.Kind == "sprout").Growth);
+        Assert.Equal(steps[^1].Score, Score(run, (0, 0), (1, 0)));
+    }
+
+    // ---------------------------------------------------------------- walking and placing
 
     [Fact]
     public void You_can_only_go_up_down_left_or_right_and_never_back()
@@ -214,27 +264,26 @@ public class RogueliteTests
         var board = run.Board!;
         var stone = board.Hand[0];
         var empty = Enumerable.Range(0, 36).Select(i => new Cell(i % 6, i / 6)).First(c => !board.Layout.ContainsKey(c));
-        var enemy = board.Layout.Keys.First();
+        var theirs = board.Layout.Keys.First();
 
-        Assert.NotNull(run.Place(stone, enemy));          // taken
+        Assert.NotNull(run.Place(stone, theirs));         // taken
         Assert.Null(run.Place(stone, empty));
         Assert.DoesNotContain(stone, board.Hand);
-        Assert.NotNull(run.Take(enemy));                  // not yours
+        Assert.NotNull(run.Take(theirs));                 // not yours
         Assert.Null(run.Take(empty));
         Assert.Contains(stone, board.Hand);
     }
 
     [Fact]
-    public void A_new_journey_starts_with_a_bag_of_eight_and_a_hand_of_five_drawn_from_it()
+    public void A_new_journey_starts_with_pebbles_a_target_and_a_hand_of_five()
     {
         var run = new Run(42);
         Assert.Equal(6, run.Board!.Size);
-        Assert.All(run.Board.Layout.Values, p => Assert.True(p.Enemy));
-        Assert.Single(run.Board.Layout);
+        Assert.All(run.Board.Layout.Values, p => Assert.Equal("pebble", p.Kind)); // no trouble on the first board
+        Assert.Equal(Run.Spec(1).Target, run.Board.Target);
+        Assert.Equal(Run.Walks, run.Board.WalksLeft);
         Assert.Equal(8, run.Bag.Count);
         Assert.Equal(Run.HandSize, run.Board.Hand.Count);
-        Assert.Equal(8 - Run.HandSize, run.DrawPile.Count);
-        Assert.Equal(Run.StartHealth, run.Health);
     }
 
     [Fact]
@@ -243,26 +292,63 @@ public class RogueliteTests
         var run = new Run(42);
         var board = run.Board!;
         var empty = Enumerable.Range(0, 36).Select(i => new Cell(i % 6, i / 6)).First(c => !board.Layout.ContainsKey(c));
-        var placed = board.Hand[0];
-        run.Place(placed, empty);
+        run.Place(board.Hand[0], empty);
         var kept = board.Hand.ToList();
 
         Assert.Null(run.Redraw());
         Assert.Equal(Run.HandSize - 1, board.Hand.Count);        // the placed stone still counts
-        Assert.Contains(board.Hand, id => !kept.Contains(id));    // the 3 in the pile come first
+        Assert.Contains(board.Hand, id => !kept.Contains(id));
         Assert.Equal(Run.Redraws - 1, board.RedrawsLeft);
         Assert.Null(run.Redraw());
         Assert.NotNull(run.Redraw());                             // none left
     }
 
-    [Fact]
-    public void The_teahouse_gives_sells_rests_and_thins_the_bag()
+    /// <summary>Beats the board in front of the run with one blade of its own.</summary>
+    private static void BeatBoard(Run run, int number, string? master = null)
     {
-        var run = RunOn(["bb"], health: 1);
+        run.UseBoard(new Board { Number = number, Size = 6, Target = 1, Master = master, Layout = new() { [new Cell(0, 0)] = new Piece("blade", run.Bag[0].Id) } });
+        run.Step(new Cell(0, 0));
+    }
+
+    [Fact]
+    public void Boards_four_and_eight_are_masters()
+    {
+        var run = new Run(3);
+        for (var n = 1; n < 4; n++)
+        {
+            Assert.False(run.Board!.IsMaster);
+            BeatBoard(run, n);
+            run.Continue();
+        }
+        Assert.True(run.Board!.IsMaster);
+    }
+
+    [Fact]
+    public void Trouble_comes_later_and_hurts_more_further_on()
+    {
+        Assert.Equal(["oni"], Catalog.TroubleOn(1));
+        Assert.Equal(Catalog.Trouble.Count, Catalog.TroubleOn(8).Count);
+        Assert.True(Catalog.TroublePower(8).Oni > Catalog.TroublePower(1).Oni);
+    }
+
+    // ---------------------------------------------------------------- the teahouse
+
+    private static Run AtStop(string id)
+    {
+        var run = RunOn(["b"], target: 1);
+        Walk(run, (0, 0));
+        run.Merchants.Clear();
+        run.Merchants.Add(id);
+        Assert.Null(run.Visit(id));
+        return run;
+    }
+
+    [Fact]
+    public void The_teahouse_offers_three_stops_and_you_choose_one()
+    {
+        var run = RunOn(["bb"], target: 1);
         Walk(run, (0, 0), (1, 0));
         Assert.Equal(RunPhase.Shop, run.Phase);
-
-        // three stops to choose from, always one that sells something; nothing happens until you choose
         Assert.Equal(3, run.Merchants.Count);
         Assert.Contains(run.Merchants, Catalog.Sells);
         Assert.Empty(run.Shop);
@@ -277,43 +363,76 @@ public class RogueliteTests
         Assert.Null(run.Buy(run.Shop.FindIndex(o => o.Kind == "stone")));
         Assert.Equal(bag + 1, run.Bag.Count);
 
-        run.Health = 10;
         Assert.Null(run.Continue());
         Assert.Equal(2, run.BoardNumber);
         Assert.Equal(Run.HandSize, run.Board!.Hand.Count);
-        Assert.Equal(10, run.Health); // it carries over
     }
 
     [Fact]
-    public void The_gift_the_hot_spring_and_the_monk_are_stops_of_their_own()
+    public void The_gift_the_temple_and_the_monk()
     {
-        Run Stop(string id)
-        {
-            var run = RunOn(["b"], health: 1);
-            Walk(run, (0, 0));
-            run.Merchants.Clear();
-            run.Merchants.Add(id);
-            Assert.Null(run.Visit(id));
-            return run;
-        }
-
-        var gift = Stop("gift");
+        var gift = AtStop("gift");
         Assert.Equal(3, gift.Gifts.Count);
         var bag = gift.Bag.Count;
         Assert.Null(gift.TakeGift(2));
         Assert.Equal(bag + 1, gift.Bag.Count);
 
-        var spring = Stop("rest");
-        spring.Health = 10;
-        Assert.Null(spring.Buy(0));
-        Assert.Equal(10 + Run.SpringHealth, spring.Health);
+        var temple = AtStop("temple");
+        Assert.NotEmpty(temple.Shop);
+        var kind = temple.Shop[0].Id;
+        Assert.Null(temple.Buy(0));
+        Assert.Equal(1, temple.Levels[kind]);
+        Assert.All(temple.Shop, o => Assert.True(o.Sold));   // one level per visit
 
-        var monk = Stop("monk");
+        var monk = AtStop("monk");
         foreach (var k in new[] { "blade", "blade", "blade", "blade", "blade" }) monk.AddStone(k);
         bag = monk.Bag.Count;
         Assert.NotNull(monk.Buy(0));                 // which stone?
         Assert.Null(monk.Buy(0, monk.Bag[0].Id));
         Assert.Equal(bag - 1, monk.Bag.Count);
+    }
+
+    [Fact]
+    public void The_polisher_makes_one_of_your_stones_shine()
+    {
+        var run = AtStop("polisher");
+        run.Coins = 20;
+        var stone = run.Bag[0];
+        var shiny = run.Shop.FindIndex(o => o.Id == "shiny");
+        Assert.NotNull(run.Buy(shiny));               // which stone?
+        Assert.Null(run.Buy(shiny, stone.Id));
+        Assert.Equal("shiny", stone.Edition);
+        Assert.NotNull(run.Buy(run.Shop.FindIndex(o => o.Id == "gold"), run.Bag[1].Id)); // one stone per visit
+    }
+
+    [Fact]
+    public void Deals_trade_one_thing_for_another()
+    {
+        var fortune = AtStop("fortune");
+        var bag = fortune.Bag.Count;
+        Assert.Null(fortune.Buy(fortune.Shop.FindIndex(o => o.Id == "blood")));
+        Assert.Equal(bag + 1, fortune.Bag.Count);
+        Assert.Equal("shiny", fortune.Bag[^1].Edition);
+        Assert.NotEqual(Rarity.Common, Catalog.Stone(fortune.Bag[^1].Kind)!.Rarity);
+        fortune.Continue();
+        Assert.Equal(Run.Walks - 1, fortune.Board!.WalksLeft);   // the price: one walk fewer
+
+        var shrine = AtStop("shrine");
+        shrine.Coins = 20;
+        Assert.Null(shrine.Buy(shrine.Shop.FindIndex(o => o.Id == "offering")));
+        shrine.Continue();
+        Assert.Equal(Run.Redraws + 1, shrine.Board!.RedrawsLeft);
+    }
+
+    [Fact]
+    public void A_master_leaves_a_charm_to_choose_free()
+    {
+        var run = new Run(7);
+        BeatBoard(run, 4, master: "swarm");
+        Assert.Equal(3, run.Relics.Count);
+        Assert.Null(run.TakeRelic(1));
+        Assert.Contains(run.Relics[1], run.Charms);
+        Assert.NotNull(run.TakeRelic(0)); // just one
     }
 
     [Fact]
@@ -325,10 +444,8 @@ public class RogueliteTests
             for (var seed = 0; seed < 300; seed++)
             {
                 var run = new Run(seed);
-                var b = new Board { Number = board, Size = 6, MaxHealth = 1, Layout = new() { [new Cell(0, 0)] = new Piece("blade", run.Bag[0].Id) } };
-                for (var n = 1; n < board; n++) { run.UseBoard(b); run.Step(new Cell(0, 0)); run.Continue(); }
-                run.UseBoard(new Board { Number = board, Size = 6, MaxHealth = 1, Layout = new() { [new Cell(0, 0)] = new Piece("blade", run.Bag[0].Id) } });
-                run.Step(new Cell(0, 0));
+                for (var n = 1; n < board; n++) { BeatBoard(run, n); run.Continue(); }
+                BeatBoard(run, board);
                 count += run.Merchants.Count(m => Catalog.Merchant(m)!.From >= 2);
             }
             return count;
@@ -336,161 +453,24 @@ public class RogueliteTests
         Assert.True(Rare(7) > Rare(2));
     }
 
-    [Fact]
-    public void Boards_four_and_eight_are_masters()
-    {
-        var run = new Run(3);
-        for (var n = 1; n < 4; n++)
-        {
-            Assert.False(run.Board!.IsMaster);
-            // beat it by hand: one blade of yours next to nothing else
-            var board = new Board { Number = n, Size = 6, MaxHealth = 1, Layout = new() { [new Cell(0, 0)] = new Piece("blade", run.Bag[0].Id) } };
-            run.UseBoard(board);
-            run.Step(new Cell(0, 0));
-            run.Continue();
-        }
-        Assert.True(run.Board!.IsMaster);
-    }
-    [Fact]
-    public void A_mirror_makes_the_next_stone_fire_twice()
-    {
-        Assert.Equal(10 + 5, DamageToBoard(Walk(RunOn(["mbb"]), (0, 0), (1, 0), (2, 0))));
-    }
-
-    [Fact]
-    public void A_spider_webs_the_next_stone()
-    {
-        Assert.Equal(0, DamageToBoard(Walk(RunOn(["Wb"]), (0, 0), (1, 0))));
-    }
-
-    [Fact]
-    public void A_kappa_washes_the_poison_off_the_board()
-    {
-        // venom ticks 2, the blade 5 and 2 more, then the Kappa takes the poison away
-        Assert.Equal(2 + 5 + 2, DamageToBoard(Walk(RunOn(["vbK"]), (0, 0), (1, 0), (2, 0))));
-    }
-
-    [Fact]
-    public void Oil_doubles_the_burn_and_wither_ticks_the_poison_three_times()
-    {
-        // fire 4, fire 8 more (12), oil doubles it to 24
-        Assert.Equal(4 + 12 + 24, DamageToBoard(Walk(RunOn(["ffo"]), (0, 0), (1, 0), (2, 0))));
-        // venom 2; wither ticks it 3 times, then it ticks as usual
-        Assert.Equal(2 + 6 + 2, DamageToBoard(Walk(RunOn(["vq"]), (0, 0), (1, 0))));
-    }
-
-    [Fact]
-    public void Thunderhead_makes_lightning_double_twice_as_fast()
-    {
-        Assert.Equal(3 + 6 + 12, DamageToBoard(Walk(RunOn(["lll"]), (0, 0), (1, 0), (2, 0))));
-        Assert.Equal(3 + 12 + 48, DamageToBoard(Walk(RunOn(["lll"], charms: "thunderhead"), (0, 0), (1, 0), (2, 0))));
-    }
-
-    [Fact]
-    public void Momentum_grows_your_damage_with_every_turn()
-    {
-        // the third blade comes after a turn: it fires twice, each 2 harder
-        Assert.Equal(5 + 5 + 7 * 2, DamageToBoard(Walk(RunOn(["bb", " b"], charms: "momentum"), (0, 0), (1, 0), (1, 1))));
-    }
-
-    [Fact]
-    public void Smoke_turns_the_burn_on_the_board_into_poison()
-    {
-        // burn 4 ticks and poisons for 1; then the blade 5, poison 1, burn 4
-        Assert.Equal(4 + 5 + 1 + 4, DamageToBoard(Walk(RunOn(["fb"], charms: "smoke"), (0, 0), (1, 0))));
-    }
-
-    [Fact]
-    public void Regrowth_heals_before_the_stone_fires_so_the_last_stone_can_win()
-    {
-        var steps = Walk(RunOn(["bb"], health: 7, master: "regrowth"), (0, 0), (1, 0));
-        Assert.Equal("won", steps[^1].Ended);
-    }
-
-    [Fact]
-    public void Rising_tide_gives_the_board_armour_every_step()
-    {
-        // the second blade: 3 of its 5 go into the armour
-        Assert.Equal(5 + 2, DamageToBoard(Walk(RunOn(["bb"], master: "tide"), (0, 0), (1, 0))));
-    }
-
-    [Fact]
-    public void A_failed_path_always_leaves_a_redraw()
-    {
-        var run = RunOn(["b"], health: 100);
-        Assert.Equal(0, run.Board!.RedrawsLeft);
-        Assert.Equal("survived", Walk(run, (0, 0))[^1].Ended);
-        Assert.Equal(1, run.Board!.RedrawsLeft);
-    }
-
-    [Fact]
-    public void Early_boards_only_bring_a_few_kinds_of_enemy()
-    {
-        Assert.Equal(["oni"], Catalog.EnemiesOn(1));
-        Assert.All(Catalog.EnemiesOn(2), e => Assert.Contains(e, Catalog.Enemies));
-        Assert.Equal(Catalog.Enemies.Count, Catalog.EnemiesOn(8).Count);
-    }
-
-    [Fact]
-    public void A_shiny_stone_fires_once_more_and_a_gold_one_pays()
-    {
-        var run = RunOn(["bb"]);
-        run.Bag[^2].Edition = "shiny";
-        run.Bag[^1].Edition = "gold";
-        var steps = Walk(run, (0, 0), (1, 0));
-        Assert.Equal(10 + 5, DamageToBoard(steps));
-        Assert.Equal(1, steps.SelectMany(s => s.Events).Where(e => e.Kind == "coins").Sum(e => e.Amount));
-    }
-
-    [Fact]
-    public void The_polisher_makes_one_of_your_stones_shine()
-    {
-        var run = RunOn(["bb"], health: 1);
-        Walk(run, (0, 0), (1, 0));
-        run.Merchants.Clear();
-        run.Merchants.Add("polisher");
-        Assert.Null(run.Visit("polisher"));
-        run.Coins = 20;
-        var stone = run.Bag[0];
-        Assert.NotNull(run.Buy(0));               // which stone?
-        Assert.Null(run.Buy(0, stone.Id));
-        Assert.Equal("shiny", stone.Edition);
-        Assert.NotNull(run.Buy(1, run.Bag[1].Id)); // one stone per visit
-    }
-
-    [Fact]
-    public void The_fortune_teller_trades_health_for_a_shiny_rare_stone()
-    {
-        var run = RunOn(["b"], health: 1);
-        Walk(run, (0, 0));
-        run.Merchants.Clear();
-        run.Merchants.Add("fortune");
-        run.Visit("fortune");
-        var (health, bag) = (run.Health, run.Bag.Count);
-        Assert.Null(run.Buy(run.Shop.FindIndex(o => o.Id == "blood")));
-        Assert.Equal(health - 10, run.Health);
-        Assert.Equal(bag + 1, run.Bag.Count);
-        Assert.Equal("shiny", run.Bag[^1].Edition);
-        Assert.NotEqual(Rarity.Common, Catalog.Stone(run.Bag[^1].Kind)!.Rarity);
-    }
+    // ---------------------------------------------------------------- travellers, heat, records
 
     [Fact]
     public void Each_traveller_starts_with_a_bag_of_their_own()
     {
-        var herbalist = new Run(5, "herbalist");
-        Assert.Equal(3, herbalist.Bag.Count(b => b.Kind == "venom"));
+        Assert.Equal(3, new Run(5, "herbalist").Bag.Count(b => b.Kind == "venom"));
         var trickster = new Run(5, "trickster");
         Assert.Contains("pockets", trickster.Charms);
         Assert.Equal(Run.HandSize + 1, trickster.HandSizeNow);
     }
 
     [Fact]
-    public void Heat_makes_boards_tougher_and_enemies_hit_harder()
+    public void Heat_raises_the_targets_and_the_trouble()
     {
         var cool = new Run(9);
         var hot = new Run(9, heat: 2);
-        Assert.True(hot.Board!.MaxHealth > cool.Board!.MaxHealth);
-        Assert.Equal(cool.EnemyLevel + 2, hot.EnemyLevel);
+        Assert.True(hot.Board!.Target > cool.Board!.Target);
+        Assert.Equal(cool.TroubleLevel + 2, hot.TroubleLevel);
     }
 
     [Fact]
@@ -498,15 +478,12 @@ public class RogueliteTests
     {
         var records = new Records();
         Assert.False(records.Unlocked("herbalist"));
-        var run = RunOn(["b"], health: 1);
-        Walk(run, (0, 0));
-        records.Note(run);                   // on to board 2 is not yet board 3
-        for (var n = 2; n <= Run.Boards; n++)
+        var run = new Run(11);
+        for (var n = 1; n <= Run.Boards; n++)
         {
-            run.Continue();
-            run.UseBoard(new Board { Number = n, Size = 6, MaxHealth = 1, Layout = new() { [new Cell(0, 0)] = new Piece("blade", run.Bag[0].Id) } });
-            run.Step(new Cell(0, 0));
+            BeatBoard(run, n);
             records.Note(run);
+            if (n < Run.Boards) run.Continue();
         }
         Assert.Equal(RunPhase.Won, run.Phase);
         Assert.True(records.Unlocked("herbalist") && records.Unlocked("firewalker") && records.Unlocked("trickster"));
@@ -516,69 +493,12 @@ public class RogueliteTests
     }
 
     [Fact]
-    public void A_master_leaves_a_charm_to_choose_free()
-    {
-        var run = RunOn(["b"], health: 1, master: "iron");
-        run.Board!.Path = null;
-        var board = new Board { Number = 4, Size = 6, MaxHealth = 1, Master = "swarm", Layout = new() { [new Cell(0, 0)] = new Piece("blade", run.Bag[0].Id) } };
-        run.UseBoard(board);
-        run.Step(new Cell(0, 0));
-        Assert.Equal(3, run.Relics.Count);
-        Assert.Null(run.TakeRelic(1));
-        Assert.Contains(run.Relics[1], run.Charms);
-        Assert.NotNull(run.TakeRelic(0)); // just one
-    }
-
-    [Fact]
-    public void The_shrine_and_the_wanderer_offer_trades()
-    {
-        var run = RunOn(["b"], health: 1);
-        Walk(run, (0, 0));
-        run.Merchants.Clear();
-        run.Merchants.Add("shrine");
-        run.Visit("shrine");
-        run.Coins = 10;
-        var most = run.MaxHealth;
-        Assert.Null(run.Buy(run.Shop.FindIndex(o => o.Id == "offering")));
-        Assert.Equal(most + 8, run.MaxHealth);
-        Assert.Null(run.Buy(run.Shop.FindIndex(o => o.Id == "pray")));
-        Assert.Contains(run.Bag, s => s.Edition == "shiny");
-        Assert.NotNull(run.LastDeal);
-    }
-
-    [Fact]
-    public void A_preview_tells_what_a_step_would_do_and_changes_nothing()
-    {
-        var run = RunOn(["bO"], health: 1000);
-        var before = run.Health;
-        var (steps, health, error) = run.Preview([], [new Cell(0, 0), new Cell(1, 0)]);
-        Assert.Null(error);
-        Assert.Equal(2, steps.Count);
-        Assert.Equal(before, run.Health);
-        Assert.Null(run.Board!.Path);
-
-        var real = Walk(run, (0, 0), (1, 0));
-        Assert.Equal(health, run.Health);
-        Assert.Equal(DamageToBoard(steps), DamageToBoard(real));
-    }
-
-    [Fact]
-    public void Every_new_try_makes_the_enemies_angrier()
-    {
-        var run = RunOn(["bO"], health: 1000);
-        var first = run.EnemyLevelNow;
-        Walk(run, (0, 0), (1, 0));            // survived: the board lives
-        Assert.Equal(first + 1, run.EnemyLevelNow);
-    }
-
-    [Fact]
     public void Records_survive_being_written_down_and_read_back()
     {
         var records = new Records { Journeys = 3, Wins = 1, BestBoard = 9, HeatUnlocked = 1 };
         records.History.Add(new JourneyEntry("herbalist", 1, 6, false));
         var back = System.Text.Json.JsonSerializer.Deserialize<Records>(System.Text.Json.JsonSerializer.Serialize(records))!;
         Assert.Equal(3, back.Journeys);
-        Assert.Equal(1, back.HeatUnlocked);
         Assert.True(back.Unlocked("trickster"));
         Assert.Equal("herbalist", Assert.Single(back.History).Traveller);
     }

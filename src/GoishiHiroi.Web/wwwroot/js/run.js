@@ -900,7 +900,7 @@
     if (busy) return;
     busy = true;
     try {
-      ({ run } = await call(path, body));
+      run = (await call(path, body)).run;
       el.shopNote.textContent = '';
       busy = false;
       render();
@@ -1014,7 +1014,7 @@
     if (busy) return;
     busy = true;
     try {
-      ({ run } = await call(path, body));
+      run = (await call(path, body)).run;
       busy = false;
       render();
       if (done) say(done);
@@ -1271,17 +1271,17 @@
   el.redraw.addEventListener('click', () => { selected = null; act('/redraw', {}, 'New stones drawn.'); });
   el.clear.addEventListener('click', async () => {
     for (const p of field().pieces.filter((q) => !q.enemy)) {
-      try { ({ run } = await call('/take', { x: p.x, y: p.y })); } catch { break; }
+      try { run = (await call('/take', { x: p.x, y: p.y })).run; } catch { break; }
     }
     render();
   });
   $('btnBegin').addEventListener('click', async () => {
-    try { ({ run, records } = await call('/start', { traveller, heat })); render(); } catch (e) { say(e.message); }
+    try { { const data = await call('/start', { traveller, heat }); run = data.run; records = data.records; } render(); } catch (e) { say(e.message); }
   });
   // after a journey: back to the start, to choose who travels next
   $('btnAgain').addEventListener('click', async () => {
     await call('/abandon', {});
-    ({ run, records } = await call(''));
+    { const data = await call(''); run = data.run; records = data.records; }
     render();
   });
   $('btnContinue').addEventListener('click', () => shopAct('/continue', {}));
@@ -1289,8 +1289,8 @@
   el.bag.addEventListener('click', () => tips.show(el.bag));
   el.abandon.addEventListener('click', async () => {
     if (!confirm('Abandon this journey?')) return;
-    ({ run } = await call('/abandon', {}));
-    ({ run, records } = await call(''));
+    run = (await call('/abandon', {})).run;
+    { const data = await call(''); run = data.run; records = data.records; }
     render();
   });
   document.addEventListener('keydown', (e) => {
@@ -1299,7 +1299,7 @@
 
   (async function boot() {
     try {
-      ({ run, records } = await call(''));
+      { const data = await call(''); run = data.run; records = data.records; }
     } catch (e) {
       el.screens.start.hidden = false;
       $('btnBegin').disabled = true;

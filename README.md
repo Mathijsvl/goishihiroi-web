@@ -41,7 +41,8 @@ The campaign grows the board as you go, in chapters:
 | 11–20 | 6 × 6 | |
 | 21–30 | 7 × 7 | |
 | 31–50 | 8 × 8 | |
-| 51+ | 8 × 8, 9 × 9, 10 × 10 … | Added later (boards up to 11 × 11 work) |
+| 51–100 | 9 × 9 | |
+| 101+ | 10 × 10, 11 × 11 | Added later (boards up to 11 × 11 work) |
 
 Each chapter runs from easy to hard; a bigger board starts a little easier again. Difficulty is the
 chance that someone playing random legal moves clears the level (`Game/Difficulty.cs`).
